@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from guardrails.detection import Detection
+from guardrails.pii.vault import PLACEHOLDER_PREFIX, PLACEHOLDER_RE
 from shared.contracts.enums import FindingType
 
 # --- Bearer ------------------------------------------------------------------------
@@ -71,9 +72,15 @@ def _looks_like_placeholder(value: str) -> bool:
 
 def detect_assignment(text: str) -> list[Detection]:
     found: list[Detection] = []
-    for m in _ASSIGN_RE.finditer(text):
+    # "[[FG:SECRET:...]]" would read as secret:value, so hide our own placeholders.
+    # Same length keeps offsets; newlines stop a match from running across one.
+    masked = PLACEHOLDER_RE.sub(lambda p: "\n" * len(p.group()), text)
+    for m in _ASSIGN_RE.finditer(masked):
         value = m.group("value").rstrip(".,;:)]}>")  # trailing punctuation is not the secret
-        if len(value) < _MIN_VALUE_CHARS or _looks_like_placeholder(value):
+        # Real placeholders are masked above, so a "[[FG:" left here is forged or broken. Its
+        # "[" must not make a real secret look like code.
+        forged = PLACEHOLDER_PREFIX in m.group("value")
+        if len(value) < _MIN_VALUE_CHARS or (not forged and _looks_like_placeholder(value)):
             continue
         kind = (
             FindingType.SECRET_API_KEY

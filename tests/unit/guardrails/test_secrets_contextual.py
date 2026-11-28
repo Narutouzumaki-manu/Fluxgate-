@@ -5,6 +5,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from guardrails.pii.vault import format_placeholder
 from guardrails.secrets.contextual import (
     MAX_PEM_CHARS,
     detect_assignment,
@@ -176,6 +177,24 @@ def test_placeholders_and_code_are_ignored(placeholder: str) -> None:
 def test_exactly_eight_characters_is_found() -> None:
     value = "Zq4Mw7Hx"
     assert seen(f"pwd={value}", detect_assignment(f"pwd={value}")) == [value]
+
+
+@pytest.mark.parametrize(("number", "tail"), [(1, "@b.io"), (1, "-more-text"), (100, " ok")])
+def test_our_own_placeholder_is_not_an_assignment(number: int, tail: str) -> None:
+    assert detect_assignment(format_placeholder("SECRET", number, "ab12") + tail) == []
+
+
+def test_an_assignment_after_a_placeholder_is_still_found() -> None:
+    text = format_placeholder("SECRET", 1, "ab12") + ",password=" + "hunter2" * 2
+    found = detect_assignment(text)
+    assert seen(text, found) == ["hunter2" * 2]
+
+
+@pytest.mark.parametrize("tail", ["[[FG:", "[[FG:EMAIL"])
+def test_a_broken_placeholder_does_not_hide_a_real_assignment(tail: str) -> None:
+    value = "hunter2" * 2
+    text = f"password={value}{tail}"
+    assert seen(text, detect_assignment(text))[0].startswith(value)
 
 
 # --- Private keys ----------------------------------------------------------------------------
