@@ -68,6 +68,9 @@ class _Run:
     def _should_redact(self, d: Detection) -> bool:
         if d.type == FindingType.CUSTOM:  # forged placeholders are always neutralized
             return True
+        # A secret merged into another type's span must still obey the secrets policy.
+        if d.never_restore and self.policy.secrets.action in _REDACT_ACTIONS:
+            return True
         return type_policy(self.policy, d.type).action in _REDACT_ACTIONS
 
     def _restorable(self, finding_type: FindingType) -> bool:
@@ -89,18 +92,32 @@ class _Run:
             return [self._walk(v, index, location, depth + 1) for v in value]
         if isinstance(value, dict):
             return {k: self._walk(v, index, location, depth + 1) for k, v in value.items()}
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            text = str(value)  # a card or phone number can be sent as a JSON number
+            cleaned = self.text(text, index, location)
+            return value if cleaned == text else cleaned
         return value
 
     def arguments(self, raw: str, index: int, location: str) -> str:
         """Tool-call arguments are a JSON string: redact the values, keep the structure."""
         mark = len(self.items)
+        duplicates = False
+
+        def build(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            nonlocal duplicates
+            obj = dict(pairs)
+            duplicates = duplicates or len(obj) != len(pairs)
+            return obj
+
         try:
-            cleaned = self._walk(json.loads(raw), index, location, 0)
+            parsed = json.loads(raw, object_pairs_hook=build)
+            cleaned = self._walk(parsed, index, location, 0)
         except (ValueError, RecursionError, _TooDeep):
             del self.items[mark:]
             return self.text(raw, index, location)  # not JSON, or too deep: plain text
-        if len(self.items) == mark:
+        if len(self.items) == mark and not duplicates:
             return raw  # nothing found: leave the arguments exactly as sent
+        # Re-serializing also drops the hidden earlier value of a duplicated key.
         return json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
 
     def part(self, part: dict[str, Any], index: int, location: str) -> dict[str, Any]:
