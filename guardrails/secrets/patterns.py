@@ -29,27 +29,27 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     SecretRule(
         "SEC-FGX-001",
         FindingType.SECRET_API_KEY,
-        re.compile(_START + r"fgx-[A-Za-z0-9_-]{20,4096}"),
+        re.compile(r"fgx-[A-Za-z0-9_-]{20,4096}"),
     ),
     SecretRule(
         "SEC-GROQ-001",
         FindingType.SECRET_API_KEY,
-        re.compile(_START + r"gsk_[A-Za-z0-9]{20,4096}"),
+        re.compile(r"gsk_[A-Za-z0-9]{20,4096}(?:_[A-Za-z0-9]{20,4096}){0,64}"),
     ),
     SecretRule(
         "SEC-OPENROUTER-001",
         FindingType.SECRET_API_KEY,
-        re.compile(_START + r"sk-or-v1-[A-Za-z0-9]{20,4096}"),
+        re.compile(r"sk-or-v1-[A-Za-z0-9]{20,4096}(?:-or-v1-[A-Za-z0-9]{20,4096}){0,64}"),
     ),
     SecretRule(
         "SEC-NVIDIA-001",
         FindingType.SECRET_API_KEY,
-        re.compile(_START + r"nvapi-[A-Za-z0-9_-]{20,4096}"),
+        re.compile(r"nvapi-[A-Za-z0-9_-]{20,4096}"),
     ),
     SecretRule(
         "SEC-ANTHROPIC-001",
         FindingType.SECRET_API_KEY,
-        re.compile(_START + r"sk-ant-[A-Za-z0-9_-]{20,4096}"),
+        re.compile(r"sk-ant-[A-Za-z0-9_-]{20,4096}"),
     ),
     SecretRule(
         "SEC-OPENAI-001",
@@ -70,7 +70,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     SecretRule(
         "SEC-GITHUB-001",
         FindingType.SECRET_TOKEN,
-        re.compile(_START + r"gh[pousr]_[A-Za-z0-9]{36,255}"),
+        re.compile(r"gh[pousr]_[A-Za-z0-9]{36,255}(?:_[A-Za-z0-9]{36,255}){0,64}"),
     ),
     SecretRule(
         "SEC-SLACK-001",

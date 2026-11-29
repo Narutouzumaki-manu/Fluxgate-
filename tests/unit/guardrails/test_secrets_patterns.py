@@ -44,8 +44,12 @@ def test_each_key_format_is_found_exactly(name: str, canary: tuple[str, FindingT
 
 
 @pytest.mark.parametrize(("name", "canary"), ALL)
-def test_key_glued_to_a_letter_is_ignored(name: str, canary: tuple[str, FindingType, str]) -> None:
-    assert detect_secret_keys("x" + canary[0]) == []
+def test_key_glued_to_a_letter(name: str, canary: tuple[str, FindingType, str]) -> None:
+    found = detect_secret_keys("x" + canary[0])
+    if name in {"fgx", "groq", "openrouter", "nvidia", "anthropic", "github"}:
+        assert [(d.rule_id, d.start) for d in found] == [(canary[2], 1)]
+    else:
+        assert found == []
 
 
 def test_every_rule_has_a_canary_test() -> None:

@@ -101,9 +101,9 @@ def test_wrong_length_is_ignored() -> None:
     assert detect_card(twenty) == []
 
 
-def test_glued_to_letters_is_ignored() -> None:
-    assert detect_card("x4111111111111111") == []
-    assert detect_card("4111111111111111x") == []
+def test_a_card_glued_to_letters_is_found() -> None:
+    found = detect_card("x4111111111111111")
+    assert [(d.start, d.end) for d in found] == [(1, 17)]
 
 
 @pytest.mark.parametrize(

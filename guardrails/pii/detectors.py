@@ -7,7 +7,9 @@ normalized view's text. All regexes use bounded repeats (ReDoS rule).
 from __future__ import annotations
 
 import re
+import string
 from collections.abc import Iterator
+from dataclasses import replace
 
 from guardrails.detection import Detection as Detection  # re-exported for existing imports
 from guardrails.detection import resolve_overlaps as resolve_overlaps  # likewise
@@ -15,27 +17,35 @@ from guardrails.pii.validators import card_network, is_valid_aadhaar, is_valid_c
 from shared.contracts.enums import FindingType
 
 # --- Email ---------------------------------------------------------------------
-_EMAIL_RE = re.compile(
-    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@"
-    r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}"
-)
+_EMAIL_DOMAIN_RE = re.compile(r"@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}")
+_LOCAL_CHARS = frozenset(string.ascii_letters + string.digits + "._%+-")
 _TLD_START_RE = re.compile(r"[A-Za-z]{2}")
 _MAX_DOMAIN_CHARS = 255
 
 
 def detect_email(text: str) -> list[Detection]:
+    """Find emails. Addresses glued to each other become one span (hide more, never less)."""
     found: list[Detection] = []
-    for m in _EMAIL_RE.finditer(text):
-        local, domain = m.group().rstrip("-").split("@", 1)
-        labels = domain.split(".")
+    floor = 0  # end of the previous email
+    for m in _EMAIL_DOMAIN_RE.finditer(text):
+        labels = m.group()[1:].rstrip("-").split(".")
         # Drop trailing labels that cannot start a TLD, instead of dropping the whole email.
         while len(labels) > 1 and not _TLD_START_RE.match(labels[-1]):
             labels.pop()
         domain = ".".join(labels).rstrip("-")
         if len(labels) < 2 or len(domain) > _MAX_DOMAIN_CHARS:
             continue
-        end = m.start() + len(local) + 1 + len(domain)
-        found.append(Detection(FindingType.PII_EMAIL, "PII-EMAIL-001", m.start(), end, 0.95))
+        start = m.start()
+        while start > floor and text[start - 1] in _LOCAL_CHARS:
+            start -= 1
+        glued = bool(found) and start == floor
+        if start == m.start() and not glued:
+            continue  # nothing before the '@'
+        floor = m.start() + 1 + len(domain)
+        if glued:
+            found[-1] = replace(found[-1], end=floor)
+        else:
+            found.append(Detection(FindingType.PII_EMAIL, "PII-EMAIL-001", start, floor, 0.95))
     return found
 
 
@@ -116,7 +126,7 @@ def detect_pan(text: str) -> list[Detection]:
 # --- Payment card ------------------------------------------------------------------
 # Cards often sit next to other numbers (a CVV, an expiry date, a second card), so we split
 # a run of digit groups apart and test each stretch of whole groups.
-_DIGIT_GROUP_RE = re.compile(r"(?<![A-Za-z0-9_])[0-9]{1,19}(?![A-Za-z0-9_])")
+_DIGIT_GROUP_RE = re.compile(r"[0-9]+")  # one character class: linear time
 _CARD_MIN_DIGITS = 13
 _CARD_MAX_DIGITS = 19
 # Inside a longer run, shorter groups do not count as part of a card (fewer false positives).
@@ -163,9 +173,43 @@ def _card_spans(run: list[re.Match[str]]) -> Iterator[tuple[int, int]]:
                 yield run[i].start(), run[j].end()
 
 
+def _glued_card_spans(run: list[re.Match[str]]) -> Iterator[tuple[int, int]]:
+    """Cards written back to back, even when two of them share one digit group."""
+    # Cards can only share a digit group if that group is longer than a normal one (6).
+    # Other boundaries are covered by _card_spans, so skip the slow search.
+    if all(len(m.group()) <= 6 for m in run):
+        return
+    digits = "".join(m.group() for m in run)
+    starts: dict[int, int] = {}  # digit position -> text offset where a group starts
+    ends: dict[int, int] = {}  # digit position -> text offset where a group ends
+    position = 0
+    for m in run:
+        starts[position] = m.start()
+        position += len(m.group())
+        ends[position] = m.end()
+    reached: dict[int, int] = {}  # position where a card ended -> where its chain began
+    for pos in range(len(digits)):
+        origin = reached.get(pos, starts.get(pos))
+        if origin is None:
+            continue
+        for end in range(pos + _CARD_MIN_DIGITS, pos + _CARD_MAX_DIGITS + 1):
+            if end > len(digits) or not _is_card(digits[pos:end]):
+                continue
+            if pos in reached and end in ends:
+                yield origin, ends[end]
+            reached[end] = min(origin, reached.get(end, origin))
+
+
 def detect_card(text: str) -> list[Detection]:
-    spans = sorted({span for run in _digit_runs(text) for span in _card_spans(run)})
-    return [Detection(FindingType.PII_CARD, "PII-CARD-LUHN", s, e, 0.9) for s, e in spans]
+    spans: set[tuple[int, int]] = set()
+    for run in _digit_runs(text):
+        width = run[-1].end() - run[0].start()
+        if width < _CARD_MIN_DIGITS:
+            continue  # too short to hold a card
+        spans.update(_card_spans(run))
+        if 2 * _CARD_MIN_DIGITS <= width < 400:  # 200 digits plus separators
+            spans.update(_glued_card_spans(run))
+    return [Detection(FindingType.PII_CARD, "PII-CARD-LUHN", s, e, 0.9) for s, e in sorted(spans)]
 
 
 def detect_pii(text: str) -> list[Detection]:
