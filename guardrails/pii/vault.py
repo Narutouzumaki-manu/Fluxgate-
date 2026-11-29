@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Callable
 
 PLACEHOLDER_PREFIX = "[[FG:"
 NONCE_LEN = 4  # hex characters, new for every request
@@ -54,11 +55,22 @@ class Vault:
             self._restorable[placeholder] = value
         return placeholder
 
-    def restore(self, text: str) -> str:
-        """Swap known, restorable placeholders back for their values. One pass, no re-scan."""
+    def restore(self, text: str, *, escape: Callable[[str], str] | None = None) -> str:
+        """Swap known, restorable placeholders back for their values. One pass, no re-scan.
+
+        `escape` (optional) transforms each restored value first, e.g. to JSON-escape it
+        when the text is the inside of a JSON string.
+        """
         if not self._restorable:
             return text
-        return PLACEHOLDER_RE.sub(lambda m: self._restorable.get(m.group(0), m.group(0)), text)
+
+        def swap(m: re.Match[str]) -> str:
+            value = self._restorable.get(m.group(0))
+            if value is None:
+                return m.group(0)  # unknown, foreign or non-restorable: left exactly as it is
+            return value if escape is None else escape(value)
+
+        return PLACEHOLDER_RE.sub(swap, text)
 
     def clear(self) -> None:
         self._counts.clear()

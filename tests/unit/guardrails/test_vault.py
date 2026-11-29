@@ -206,3 +206,19 @@ def test_adversarial_inputs_finish_quickly() -> None:
         start = time.perf_counter()
         vault.restore(text)
         assert time.perf_counter() - start < 2.0
+
+
+def test_escape_is_applied_to_restored_values_only() -> None:
+    vault = Vault(nonce="ab12")
+    known = vault.placeholder_for("EMAIL", 'say "hi"', restorable=True)
+    secret = vault.placeholder_for("KEY", SECRET_VALUE, restorable=False)
+    unknown = format_placeholder("EMAIL", 9, "ab12")
+    text = f"{known} {secret} {unknown}"
+    out = vault.restore(text, escape=lambda v: v.upper())
+    assert out == f'SAY "HI" {secret} {unknown}'
+
+
+def test_without_escape_values_come_back_as_they_were() -> None:
+    vault = Vault()
+    known = vault.placeholder_for("EMAIL", 'say "hi"', restorable=True)
+    assert vault.restore(known) == 'say "hi"'
