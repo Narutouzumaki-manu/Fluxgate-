@@ -1,4 +1,5 @@
-"""Sliding-window stream redactor (M1-5).
+"""
+Sliding-window stream redactor (M1-5).
 
 Pieces of a model answer go in; text that is safe to show comes out. The aim is that, for
 ANY way the answer is chopped up, the output equals the one-shot redact_response_text of
@@ -11,7 +12,7 @@ The cut (how much to emit) obeys three rules:
 
 A cap (`max_hold`) bounds how much is held. If a block grows past it, everything held is
 replaced by one placeholder and the rest of that word is hidden too: the fail-safe can only
-hide MORE than the one-shot answer, never less. Findings are not reported yet (step 5).
+hide MORE than the one-shot answer, never less.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from guardrails.detection import Detection
+from guardrails.findings import finding_from_detection
 from guardrails.pii.redactor import LOOKALIKE_RULE_ID, redact_spans, scan_text
 from guardrails.pii.vault import PLACEHOLDER_RE, Vault
 from shared.contracts.enums import FindingType
@@ -71,7 +73,7 @@ class SlidingWindowRedactor:
         self._context = ""  # raw tail of what was already emitted
         self._pending = ""  # received but not yet emitted
         self._offset = 0  # raw characters consumed so far
-        self._found: list[Detection] = []  # absolute offsets in the raw stream (step 5)
+        self._findings: list[Finding] = []  # what was hidden; offsets in the raw stream
         self._swallowing = False  # hiding the rest of a word that overflowed the cap
         self._finished = False
 
@@ -82,7 +84,8 @@ class SlidingWindowRedactor:
 
     @property
     def findings(self) -> list[Finding]:
-        return []  # filled in step 5
+        """Everything hidden so far, with offsets in the raw stream. Masked previews only."""
+        return list(self._findings)
 
     def feed(self, delta_text: str) -> str:
         """Add a piece of the answer. Returns the text that is safe to show now (maybe "")."""
@@ -105,7 +108,7 @@ class SlidingWindowRedactor:
         self._finished = True
         self._context = ""
         self._pending = ""
-        return StreamFlushResult(text=text)
+        return StreamFlushResult(text=text, findings=list(self._findings))
 
     # ---------------------------------------------------------------------------------
     def _release(self, *, final: bool) -> str:
@@ -139,10 +142,9 @@ class SlidingWindowRedactor:
             if d.start >= base and d.end <= base + cut
         ]
         hidden = redact_spans(pending[:cut], inside, self._vault)
-        self._found.extend(
-            replace(d, start=d.start + self._offset, end=d.end + self._offset)
-            for d in hidden.redacted
-        )
+        for d in hidden.redacted:
+            absolute = replace(d, start=d.start + self._offset, end=d.end + self._offset)
+            self._findings.append(finding_from_detection(absolute, pending[d.start : d.end]))
         self._offset += cut
         self._context = (self._context + pending[:cut])[-CONTEXT:]
         self._pending = pending[cut:]
@@ -151,16 +153,15 @@ class SlidingWindowRedactor:
     def _overflow(self) -> str:
         """Fail-safe: the held text passed the cap, so hide all of it and the rest of its word."""
         held = self._pending
-        self._found.append(
-            Detection(
-                FindingType.SECRET_TOKEN,
-                OVERFLOW_RULE_ID,
-                self._offset,
-                self._offset + len(held),
-                1.0,
-                never_restore=True,
-            )
+        overflow = Detection(
+            FindingType.SECRET_TOKEN,
+            OVERFLOW_RULE_ID,
+            self._offset,
+            self._offset + len(held),
+            1.0,
+            never_restore=True,
         )
+        self._findings.append(finding_from_detection(overflow, None, meta={"overflow": "1"}))
         placeholder = self._vault.placeholder_for("SECRET", held, restorable=False)
         self._offset += len(held)
         self._context = (self._context + held)[-CONTEXT:]
@@ -175,8 +176,9 @@ class SlidingWindowRedactor:
         if end:
             self._offset += end
             self._context = (self._context + text[:end])[-CONTEXT:]
-            last = self._found[-1]  # the overflow detection recorded just before
-            self._found[-1] = replace(last, end=last.end + end)
+            latest = self._findings[-1]
+            first, last_end = latest.span or (0, 0)
+            self._findings[-1] = latest.model_copy(update={"span": (first, last_end + end)})
         if stop is None:
             return ""  # the whole piece was still inside the word
         self._swallowing = False
