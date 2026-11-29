@@ -27,8 +27,10 @@ WINDOW = 96  # characters always held back (TRD A6.2 default)
 MIN_WINDOW = 64  # smaller cannot hold a spaced card, a phone number or `name = "value"`
 CONTEXT = 64  # already-emitted text kept so detectors can look backward
 
-# Words, and numbers written with spaces, hyphens or plus signs.
-_NEVER_CUT = (re.compile(r"\S+"), re.compile(r"\+?[0-9](?:[ +-]?[0-9])*"))
+# Words are found in the raw text. Numbers are found in the cleaned text, where
+# hidden characters are already gone.
+_WORD = re.compile(r"\S+")
+_NUMBER = re.compile(r"\+?[0-9](?:[ +-]?[0-9])*")
 
 
 def _redact_everything(_: Detection) -> bool:
@@ -99,7 +101,8 @@ class SlidingWindowRedactor:
                 continue
             start, end = view.original_span(d.start, d.end)
             located.append(replace(d, start=start, end=end))
-        cut = len(pending) if final else self._safe_cut(window, base, located)
+        numbers = [view.original_span(*m.span()) for m in _NUMBER.finditer(view.text)]
+        cut = len(pending) if final else self._safe_cut(window, base, located, numbers)
         if cut == 0:
             return ""
         inside = [
@@ -117,12 +120,14 @@ class SlidingWindowRedactor:
         self._pending = pending[cut:]
         return self._vault.restore(hidden.text)
 
-    def _safe_cut(self, window: str, base: int, located: list[Detection]) -> int:
+    def _safe_cut(
+        self, window: str, base: int, located: list[Detection], numbers: list[tuple[int, int]]
+    ) -> int:
         cut = max(0, len(window) - base - self._window)  # rule A
         blocks = [(d.start, d.end) for d in located]  # rule B
         blocks += [(m.start(), m.end()) for m in PLACEHOLDER_RE.finditer(window)]
-        for pattern in _NEVER_CUT:  # rule C
-            blocks += [(m.start(), m.end()) for m in pattern.finditer(window)]
+        blocks += [(m.start(), m.end()) for m in _WORD.finditer(window)]  # rule C
+        blocks += numbers  # rule C
         moved = True
         while moved and cut > 0:
             moved = False
