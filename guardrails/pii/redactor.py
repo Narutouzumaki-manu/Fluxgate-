@@ -125,7 +125,7 @@ def redact_spans(
         if not 0 <= d.start < d.end <= len(original):
             raise ValueError(f"span ({d.start}, {d.end}) is outside the text")
         kind = placeholder_kind(d.type)
-        can_restore = False if kind in _NEVER_RESTORE else restorable(d.type)
+        can_restore = False if kind in _NEVER_RESTORE or d.never_restore else restorable(d.type)
         pieces.append(original[pos : d.start])
         pieces.append(
             vault.placeholder_for(kind, original[d.start : d.end], restorable=can_restore)

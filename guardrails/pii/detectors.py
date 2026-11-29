@@ -17,28 +17,25 @@ from shared.contracts.enums import FindingType
 # --- Email ---------------------------------------------------------------------
 _EMAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@"
-    r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}(?![A-Za-z0-9])"
+    r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}"
 )
+_TLD_START_RE = re.compile(r"[A-Za-z]{2}")
 _MAX_DOMAIN_CHARS = 255
 
 
 def detect_email(text: str) -> list[Detection]:
     found: list[Detection] = []
     for m in _EMAIL_RE.finditer(text):
-        matched = m.group().rstrip("-")
-        domain = matched.split("@", 1)[1]
-        tld = domain.rsplit(".", 1)[-1]
-        if len(domain) > _MAX_DOMAIN_CHARS or not (tld.isalpha() and len(tld) >= 2):
+        local, domain = m.group().rstrip("-").split("@", 1)
+        labels = domain.split(".")
+        # Drop trailing labels that cannot start a TLD, instead of dropping the whole email.
+        while len(labels) > 1 and not _TLD_START_RE.match(labels[-1]):
+            labels.pop()
+        domain = ".".join(labels).rstrip("-")
+        if len(labels) < 2 or len(domain) > _MAX_DOMAIN_CHARS:
             continue
-        found.append(
-            Detection(
-                FindingType.PII_EMAIL,
-                "PII-EMAIL-001",
-                m.start(),
-                m.start() + len(matched),
-                0.95,
-            )
-        )
+        end = m.start() + len(local) + 1 + len(domain)
+        found.append(Detection(FindingType.PII_EMAIL, "PII-EMAIL-001", m.start(), end, 0.95))
     return found
 
 
@@ -83,24 +80,25 @@ def detect_phone(text: str) -> list[Detection]:
     return sorted(found, key=lambda d: d.start)
 
 
-# --- Aadhaar ---------------------------------------------------------------------
-# 12 digits, first digit 2-9, optionally grouped 4-4-4 with ONE consistent separator.
-_AADHAAR_RE = re.compile(
-    r"(?<![A-Za-z0-9_-])(?<![0-9][ -])"
-    r"[2-9][0-9]{3}([ -]?)[0-9]{4}\1[0-9]{4}"
-    r"(?![A-Za-z0-9_])(?![ -][0-9])"
-)
+# Only a neighbouring DIGIT rules a match out. The lookahead lets candidates overlap,
+# so an Aadhaar next to other digit groups is still found.
+_AADHAAR_RE = re.compile(r"(?<![0-9])(?=([2-9][0-9]{3}([ -]?)[0-9]{4}\2[0-9]{4})(?![0-9]))")
 
 
 def detect_aadhaar(text: str) -> list[Detection]:
-    found: list[Detection] = []
+    spans: list[tuple[int, int]] = []
     for m in _AADHAAR_RE.finditer(text):
-        digits = "".join(ch for ch in m.group() if ch.isdigit())
-        if is_valid_aadhaar(digits):  # a bad Verhoeff check digit means "not an Aadhaar"
-            found.append(
-                Detection(FindingType.PII_AADHAAR, "PII-AADHAAR-VERHOEFF", m.start(), m.end(), 0.95)
-            )
-    return found
+        digits = m.group(1).replace(" ", "").replace("-", "")
+        if not is_valid_aadhaar(digits):  # a bad Verhoeff check digit means "not an Aadhaar"
+            continue
+        start, end = m.span(1)
+        if spans and start < spans[-1][1]:  # overlapping candidates become one span
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
+    return [
+        Detection(FindingType.PII_AADHAAR, "PII-AADHAAR-VERHOEFF", s, e, 0.95) for s, e in spans
+    ]
 
 
 # --- PAN ---------------------------------------------------------------------------
