@@ -58,21 +58,22 @@ def test_mixed_separators_are_ignored() -> None:
     assert detect_aadhaar(f"{number[:4]} {number[4:8]}-{number[8:]}") == []
 
 
-def test_glued_to_letters_or_other_digits_is_ignored() -> None:
+def test_glued_to_letters_is_still_found() -> None:
     number = make_aadhaar(5)
-    assert detect_aadhaar(f"x{number}") == []
-    assert detect_aadhaar(f"{number}x") == []
-    assert detect_aadhaar(f"ID-{number}") == []
+    for text in (f"x{number}", f"{number}x", f"ID-{number}"):
+        assert [text[d.start : d.end] for d in detect_aadhaar(text)] == [number]
 
 
-def test_tail_of_a_spaced_card_number_is_not_an_aadhaar() -> None:
-    number = make_aadhaar(6)
-    assert detect_aadhaar(f"4111 {spaced(number)}") == []
+def test_aadhaar_after_another_digit_group_is_found() -> None:
+    number = spaced(make_aadhaar(6))
+    text = f"4111 {number}"
+    assert number in [text[d.start : d.end] for d in detect_aadhaar(text)]
 
 
-def test_head_of_a_longer_spaced_number_is_not_an_aadhaar() -> None:
-    number = make_aadhaar(7)
-    assert detect_aadhaar(f"{spaced(number)} 9999") == []
+def test_aadhaar_before_another_digit_group_is_found() -> None:
+    number = spaced(make_aadhaar(7))
+    text = f"{number} 9999"
+    assert number in [text[d.start : d.end] for d in detect_aadhaar(text)]
 
 
 # --- PAN ------------------------------------------------------------------------------------

@@ -32,6 +32,19 @@ _P = (
 )
 _INV = (0, 4, 3, 2, 1, 5, 6, 7, 8, 9)
 
+
+def _verhoeff_block(block: str, offset: int) -> int:
+    """Combined Verhoeff value of 4 digits whose rightmost digit is at position `offset`."""
+    c = 0
+    for i, ch in enumerate(reversed(block)):
+        c = _D[c][_P[(offset + i) % 8][int(ch)]]
+    return c
+
+
+# Built once, so checking a 12-digit number takes a few lookups instead of a loop.
+_BLOCK_0 = {f"{n:04d}": _verhoeff_block(f"{n:04d}", 0) for n in range(10_000)}
+_BLOCK_4 = {f"{n:04d}": _verhoeff_block(f"{n:04d}", 4) for n in range(10_000)}
+
 # PAN: the 4th letter is the holder type (P = person, C = company, ...).
 _PAN_HOLDER_TYPES = frozenset("ABCFGHJLPT")
 
@@ -63,12 +76,10 @@ def is_valid_verhoeff(number: str) -> bool:
 
 def is_valid_aadhaar(digits: str) -> bool:
     """12 digits, first digit 2-9, valid Verhoeff check digit."""
-    return (
-        len(digits) == 12
-        and _ascii_digits(digits)
-        and digits[0] in "23456789"
-        and is_valid_verhoeff(digits)
-    )
+    if not (len(digits) == 12 and _ascii_digits(digits) and digits[0] in "23456789"):
+        return False
+    right, middle, left = _BLOCK_0[digits[8:]], _BLOCK_4[digits[4:8]], _BLOCK_0[digits[:4]]
+    return _D[_D[right][middle]][left] == 0
 
 
 # --- Luhn (payment cards) ---------------------------------------------------
@@ -87,19 +98,18 @@ def luhn_check_digit(body: str) -> str:
     return str((10 - total % 10) % 10)
 
 
+# What each digit contributes when doubled: 2n, minus 9 if that exceeds 9.
+_LUHN_DOUBLED = str.maketrans("0123456789", "0246813579")
+
+
 def is_valid_luhn(number: str) -> bool:
     """True if `number` (digits, check digit last) passes the Luhn checksum."""
     if not _ascii_digits(number):
         return False
-    total = 0
-    for i, ch in enumerate(reversed(number)):
-        n = int(ch)
-        if i % 2 == 1:
-            n *= 2
-            if n > 9:
-                n -= 9
-        total += n
-    return total % 10 == 0
+    kept = number[-1::-2]
+    doubled = number[-2::-2].translate(_LUHN_DOUBLED)
+    # Sum the ASCII codes in C, then remove ord("0") once per digit. Much faster than a loop.
+    return (sum((kept + doubled).encode()) - ord("0") * len(number)) % 10 == 0
 
 
 def is_valid_card(digits: str) -> bool:

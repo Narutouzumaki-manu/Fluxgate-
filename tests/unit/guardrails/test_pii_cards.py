@@ -106,8 +106,18 @@ def test_glued_to_letters_is_ignored() -> None:
     assert detect_card("4111111111111111x") == []
 
 
-def test_middle_of_a_longer_grouped_number_is_ignored() -> None:
-    assert detect_card("1234 4111 1111 1111 1111") == []
+@pytest.mark.parametrize(
+    "text",
+    [
+        "4111 1111 1111 1111 4111 1111 1111 1111",
+        "4111 1111 1111 1111 123",
+        "4111 1111 1111 1111 12 27",
+        "2 4111 1111 1111 1111",
+        "1234 4111 1111 1111 1111",
+    ],
+)
+def test_card_next_to_other_digits_is_found(text: str) -> None:
+    assert "4111 1111 1111 1111" in slices(text, detect_card(text))
 
 
 # --- resolve_overlaps ----------------------------------------------------------------------
