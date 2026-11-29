@@ -7,6 +7,7 @@ normalized view's text. All regexes use bounded repeats (ReDoS rule).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from guardrails.detection import Detection as Detection  # re-exported for existing imports
 from guardrails.detection import resolve_overlaps as resolve_overlaps  # likewise
@@ -115,22 +116,58 @@ def detect_pan(text: str) -> list[Detection]:
 
 
 # --- Payment card ------------------------------------------------------------------
-# 13-19 digits with an optional single space or hyphen between any two digits.
-# Same boundary guards as Aadhaar so we never start or stop in the middle of a longer number.
-_CARD_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?<![0-9][ -])"
-    r"[0-9](?:[ -]?[0-9]){12,18}"
-    r"(?![A-Za-z0-9_])(?![ -][0-9])"
-)
+# Cards often sit next to other numbers (a CVV, an expiry date, a second card), so we split
+# a run of digit groups apart and test each stretch of whole groups.
+_DIGIT_GROUP_RE = re.compile(r"(?<![A-Za-z0-9_])[0-9]{1,19}(?![A-Za-z0-9_])")
+_CARD_MIN_DIGITS = 13
+_CARD_MAX_DIGITS = 19
+# Inside a longer run, shorter groups do not count as part of a card (fewer false positives).
+_MIN_SPLIT_GROUP = 3
+
+
+def _digit_runs(text: str) -> Iterator[list[re.Match[str]]]:
+    """Digit groups joined by a single space or hyphen."""
+    run: list[re.Match[str]] = []
+    for m in _DIGIT_GROUP_RE.finditer(text):
+        if run and not (m.start() - run[-1].end() == 1 and text[run[-1].end()] in " -"):
+            yield run
+            run = []
+        run.append(m)
+    if run:
+        yield run
+
+
+def _is_card(digits: str) -> bool:
+    # Luhn first: it is fast and rejects about nine candidates in ten.
+    return is_valid_card(digits) and card_network(digits) is not None
+
+
+def _card_spans(run: list[re.Match[str]]) -> Iterator[tuple[int, int]]:
+    groups = [m.group() for m in run]
+    count = len(groups)
+    # The whole run, however it is grouped.
+    if count <= _CARD_MAX_DIGITS and _is_card("".join(groups)):
+        yield run[0].start(), run[-1].end()
+    # Stretches of whole groups inside the run. Each loop stops after at most 19 digits.
+    for i in range(count):
+        digits = ""
+        for j in range(i, count):
+            group = groups[j]
+            if len(group) < _MIN_SPLIT_GROUP:
+                break
+            digits += group
+            size = len(digits)
+            if size < _CARD_MIN_DIGITS:
+                continue
+            if size > _CARD_MAX_DIGITS:
+                break
+            if _is_card(digits):
+                yield run[i].start(), run[j].end()
 
 
 def detect_card(text: str) -> list[Detection]:
-    found: list[Detection] = []
-    for m in _CARD_RE.finditer(text):
-        digits = "".join(ch for ch in m.group() if ch.isdigit())
-        if is_valid_card(digits) and card_network(digits) is not None:
-            found.append(Detection(FindingType.PII_CARD, "PII-CARD-LUHN", m.start(), m.end(), 0.9))
-    return found
+    spans = sorted({span for run in _digit_runs(text) for span in _card_spans(run)})
+    return [Detection(FindingType.PII_CARD, "PII-CARD-LUHN", s, e, 0.9) for s, e in spans]
 
 
 def detect_pii(text: str) -> list[Detection]:

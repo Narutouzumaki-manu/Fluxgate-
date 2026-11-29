@@ -87,19 +87,18 @@ def luhn_check_digit(body: str) -> str:
     return str((10 - total % 10) % 10)
 
 
+# What each digit contributes when doubled: 2n, minus 9 if that exceeds 9.
+_LUHN_DOUBLED = str.maketrans("0123456789", "0246813579")
+
+
 def is_valid_luhn(number: str) -> bool:
     """True if `number` (digits, check digit last) passes the Luhn checksum."""
     if not _ascii_digits(number):
         return False
-    total = 0
-    for i, ch in enumerate(reversed(number)):
-        n = int(ch)
-        if i % 2 == 1:
-            n *= 2
-            if n > 9:
-                n -= 9
-        total += n
-    return total % 10 == 0
+    kept = number[-1::-2]
+    doubled = number[-2::-2].translate(_LUHN_DOUBLED)
+    # Sum the ASCII codes in C, then remove ord("0") once per digit. Much faster than a loop.
+    return (sum((kept + doubled).encode()) - ord("0") * len(number)) % 10 == 0
 
 
 def is_valid_card(digits: str) -> bool:
