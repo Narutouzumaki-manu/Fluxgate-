@@ -201,3 +201,25 @@ _FRAGMENTS = st.sampled_from(
 def test_any_chopping_matches_the_one_shot_answer(core: str, sizes: list[int]) -> None:
     text = padded(core)
     assert streamed(chop(text, sizes)) == whole(text)
+
+
+CJK = "\u4f60\u597d\u4e16\u754c" * 40  # 160 Chinese characters, no spaces at all
+
+
+def test_text_without_spaces_is_released_promptly() -> None:
+    text = CJK * 4  # 640 characters in one unbroken run
+    redactor = SlidingWindowRedactor(make_vault())
+    emitted = ""
+    for fed, char in enumerate(text, start=1):
+        emitted += redactor.feed(char)
+        assert len(emitted) >= fed - WINDOW - 6, fed
+    assert emitted + redactor.flush().text == text
+
+
+@pytest.mark.parametrize("size", [1, 3, 7, 50])
+def test_values_inside_unspaced_text_are_hidden_and_match_the_one_shot_answer(size: int) -> None:
+    text = f"{CJK}{KEY_VALUE}{CJK} mail {NEW_EMAIL}{CJK}"
+    out = streamed(chop(text, [size]))
+    assert out == whole(text)
+    assert KEY_VALUE not in out
+    assert NEW_EMAIL not in out
