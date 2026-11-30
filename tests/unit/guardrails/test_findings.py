@@ -37,7 +37,7 @@ SLACK = "xoxb-" + "1" * 12 + "-" + "h" * 12
         (T.SECRET_API_KEY, "AKIA" + "IOSFODNN7EXAMPLE", "AKIA********MPLE"),
         (T.SECRET_TOKEN, SLACK, "xoxb-********hhhh"),
         (T.SECRET_API_KEY, "Zq4Mw7Hx", "********"),
-        (T.SECRET_HIGH_ENTROPY, "kQzPmWxRvTnLhYdFsGbJcAeUiO7", "********UiO7"),
+        (T.SECRET_HIGH_ENTROPY, "kQzPmWxRv" + "TnLhYdFsG" + "bJcAeUiO7", "********UiO7"),
         (T.CUSTOM, "[[FG:", None),
         (T.PROMPT_INJECTION, "ignore previous", None),
     ],
