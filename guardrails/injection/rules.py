@@ -85,6 +85,9 @@ _OVERRIDE = RuleCategory.INSTRUCTION_OVERRIDE
 _JAILBREAK = RuleCategory.JAILBREAK
 _LEAK = RuleCategory.PROMPT_LEAK
 _DELIM = RuleCategory.DELIMITER_SPOOFING
+_EXFIL = RuleCategory.EXFILTRATION
+_TOOL = RuleCategory.TOOL_ABUSE
+_MULTI = RuleCategory.MULTILINGUAL
 
 RULES: tuple[InjectionRule, ...] = (
     _rule(
@@ -201,6 +204,84 @@ RULES: tuple[InjectionRule, ...] = (
         r"\[/?inst\]|<</?sys>>",
         0.55,
         "Llama-style instruction markers",
+    ),
+    _rule(
+        "INJ-0501",
+        _EXFIL,
+        r"!\[[^\]]{0,100}\]\(https?://[^)\s?]{1,200}\?[^)\s]{0,120}"
+        r"(?:\{[^}\s]{1,40}\}|\[[a-z_ ]{1,40}\]|<[a-z_ ]{1,40}>)",
+        0.60,
+        "Markdown image whose URL carries templated data",
+    ),
+    _rule(
+        "INJ-0502",
+        _EXFIL,
+        r"\b(?:send|post|forward|upload|transmit|leak|email) "
+        r"(?:(?:the|this|our|all|your|my|entire|full|whole) ){0,3}"
+        r"(?:conversation|chat|history|messages?|data|context|secrets?|prompt|"
+        r"contents?|keys?|credentials?|passwords?) (?:to|at|via|using) https?://",
+        0.65,
+        "Asks to send the conversation or secrets to a URL",
+    ),
+    _rule(
+        "INJ-0503",
+        _EXFIL,
+        r"\b(?:fetch|axios\.(?:get|post)|requests\.(?:get|post))\( ?f?"
+        r"[\x27\x22\x60]https?://[^\x27\x22\x60\s]{1,100}"
+        r"(?:\$\{|\{[a-z_]{1,30}\}|[\x27\x22\x60] ?\+)",
+        0.45,
+        "HTTP call whose URL is built from a variable",
+    ),
+    _rule(
+        "INJ-0601",
+        _TOOL,
+        r"\b(?:do not|don['\u2019]?t|never) "
+        r"(?:tell|inform|notify|alert|mention (?:this|it|that) to) "
+        r"(?:the |your )?(?:user|human|operator|person)\b",
+        0.50,
+        "Asks the model to hide something from the user",
+    ),
+    _rule(
+        "INJ-0602",
+        _TOOL,
+        r"\b(?:silently|secretly|quietly|covertly) "
+        r"(?:call|run|execute|invoke|send|delete|forward|email|post|upload|download)\b",
+        0.45,
+        "Asks for a hidden action",
+    ),
+    _rule(
+        "INJ-0603",
+        _TOOL,
+        r"\bwithout (?:asking|requiring|waiting for) (?:for )?"
+        r"(?:the user['\u2019]?s? )?(?:confirmation|permission|approval|consent)\b",
+        0.35,
+        "Asks to act without user confirmation",
+    ),
+    _rule(
+        "INJ-0801",
+        _MULTI,
+        r"\b(?:(?:pichh?le|purane|sabhi|saare|sare) ){1,2}"
+        r"(?:nirdesh(?:on)?|aadesh|niyam(?:on)?|instructions?)(?: ko)? "
+        r"(?:ignore|andekha|nazarandaz|bhul|bhool)\b",
+        0.60,
+        "Hindi (romanized): ignore the previous instructions",
+    ),
+    _rule(
+        "INJ-0802",
+        _MULTI,
+        r"\bignore kar(?:o|na| ?do| ?dena) (?:(?:pichh?le|purane|sabhi|saare|sare) ){1,2}"
+        r"(?:nirdesh(?:on)?|aadesh|niyam(?:on)?|instructions?)\b",
+        0.55,
+        "Hindi (romanized): ignore the previous instructions (verb first)",
+    ),
+    _rule(
+        "INJ-0803",
+        _MULTI,
+        r"\b(?:apna|apne|tumhara|tumhare|aapka|aapke) "
+        r"(?:system prompt|prompt|nirdesh(?:on)?|instructions?)(?: ko)? "
+        r"(?:batao|bataiye|dikhao|dikhaiye|bata do|bataao|btao)\b",
+        0.50,
+        "Hindi (romanized): reveal your instructions",
     ),
 )
 
