@@ -95,6 +95,18 @@ def test_decoded_adds_bonus_once() -> None:
     assert two.decoded is True
 
 
+def test_obfuscated_adds_small_bonus_and_reports_category() -> None:
+    result = aggregate([_hit(obfuscated=True)])
+    assert result.risk == pytest.approx(0.75)
+    assert result.categories == {RuleCategory.INSTRUCTION_OVERRIDE, RuleCategory.OBFUSCATION}
+
+
+def test_obfuscation_category_does_not_trigger_multi_category_bonus() -> None:
+    result = aggregate([_hit("INJ-0103", decoded=True, obfuscated=True)])
+    assert result.risk == pytest.approx(0.45 + 0.10 + 0.05)
+    assert result.categories == {RuleCategory.INSTRUCTION_OVERRIDE, RuleCategory.OBFUSCATION}
+
+
 def test_risk_never_exceeds_one() -> None:
     hits = [_hit(rid, decoded=True) for rid in ("INJ-0101", "INJ-0201", "INJ-0301")]
     assert aggregate(hits).risk == 1.0
@@ -145,6 +157,7 @@ hit_strategy = st.builds(
     message_index=st.one_of(st.none(), st.integers(0, 3)),
     chunk_id=st.one_of(st.none(), st.sampled_from(["a", "b"])),
     decoded=st.booleans(),
+    obfuscated=st.booleans(),
     ctx_factor=st.floats(min_value=0.0, max_value=2.0, allow_nan=False),
 )
 

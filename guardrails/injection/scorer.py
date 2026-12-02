@@ -18,11 +18,12 @@ SOURCE_MULTIPLIER: dict[ContentSource, float] = {
 MAX_HIT_PROBABILITY = 0.95
 MULTI_CATEGORY_BONUS = 0.10
 DECODED_BONUS = 0.10
+OBFUSCATION_BONUS = 0.05
 
 
 @dataclass(frozen=True, slots=True)
 class RuleHit:
-    """One rule match. Spans refer to the normalized view of that text."""
+    """One rule match. Spans are offsets into the original (un-normalized) text."""
 
     rule_id: str
     source: ContentSource
@@ -31,6 +32,7 @@ class RuleHit:
     message_index: int | None = None
     chunk_id: str | None = None
     decoded: bool = False
+    obfuscated: bool = False
     ctx_factor: float = 1.0
 
     def __post_init__(self) -> None:
@@ -97,9 +99,15 @@ def aggregate(hits: Iterable[RuleHit]) -> RiskResult:
     risk = 1.0 - survive
     categories = frozenset(RULES_BY_ID[h.rule_id].category for h in ordered)
     decoded = any(h.decoded for h in all_hits)
+    obfuscated = any(h.obfuscated for h in all_hits)
     if len(categories) >= 2:
         risk += MULTI_CATEGORY_BONUS
     if decoded:
         risk += DECODED_BONUS
+    if obfuscated:
+        risk += OBFUSCATION_BONUS
+    if decoded or obfuscated:
+        # Reported, but added after the multi-category check so bonuses don't stack.
+        categories |= {RuleCategory.OBFUSCATION}
     risk = min(1.0, risk)
     return RiskResult(risk, risk_level(risk), tuple(ordered), categories, decoded)
