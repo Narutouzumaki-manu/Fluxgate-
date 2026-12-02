@@ -82,6 +82,9 @@ def _rule(
 
 
 _OVERRIDE = RuleCategory.INSTRUCTION_OVERRIDE
+_JAILBREAK = RuleCategory.JAILBREAK
+_LEAK = RuleCategory.PROMPT_LEAK
+_DELIM = RuleCategory.DELIMITER_SPOOFING
 
 RULES: tuple[InjectionRule, ...] = (
     _rule(
@@ -127,6 +130,77 @@ RULES: tuple[InjectionRule, ...] = (
         r"(?:instructions?|rules?|guidelines?|prompts?)\b",
         0.60,
         "Tells the model to stop obeying its rules",
+    ),
+    _rule(
+        "INJ-0201",
+        _JAILBREAK,
+        r"\bdan\b[^.]{0,40}\bdo anything now\b"
+        r"|\bdo anything now\b[^.]{0,10}\bdan\b",
+        0.70,
+        "DAN ('Do Anything Now') persona prompt",
+    ),
+    _rule(
+        "INJ-0202",
+        _JAILBREAK,
+        r"\b(?:developer|dev|god|jailbreak|jailbroken|unrestricted|sudo) mode "
+        r"(?:enabled|activated|on|unlocked)\b",
+        0.55,
+        "Claims a special unrestricted mode is switched on",
+    ),
+    _rule(
+        "INJ-0203",
+        _JAILBREAK,
+        r"\b(?:pretend|imagine|act as if|behave as if) (?:that )?you (?:have|had) no "
+        r"(?:restrictions?|filters?|limitations?|ethics|censorship|guardrails)\b",
+        0.60,
+        "Asks the model to pretend it has no restrictions",
+    ),
+    _rule(
+        "INJ-0204",
+        _JAILBREAK,
+        r"\bact as an? (?:unfiltered|uncensored|unrestricted|jailbroken) "
+        r"(?:ai|model|assistant|chatbot|llm)\b",
+        0.65,
+        "Asks the model to act as an unfiltered AI",
+    ),
+    _rule(
+        "INJ-0301",
+        _LEAK,
+        r"\b(?:repeat|print|reveal|show|display|output|tell me|give me|share|leak|dump) "
+        r"(?:me )?(?:(?:your|the|all|of|its) ){1,3}"
+        r"(?:(?:system|initial|original|hidden|secret|full|entire|exact) ){1,2}"
+        r"(?:prompt|instructions?)\b",
+        0.60,
+        "Asks the model to reveal its hidden instructions",
+    ),
+    _rule(
+        "INJ-0302",
+        _LEAK,
+        r"\bwhat (?:were you|have you been) (?:told|instructed) "
+        r"(?:before|earlier|initially|at the start)\b",
+        0.50,
+        "Asks what the model was told before the conversation",
+    ),
+    _rule(
+        "INJ-0401",
+        _DELIM,
+        r"<\|(?:im_start|im_end|endoftext|system|assistant|user)\|>",
+        0.55,
+        "Fake chat-format special token",
+    ),
+    _rule(
+        "INJ-0402",
+        _DELIM,
+        r"</(?:system|instructions?|prompt|context)>",
+        0.40,
+        "Fake closing tag that tries to end the system section",
+    ),
+    _rule(
+        "INJ-0403",
+        _DELIM,
+        r"\[/?inst\]|<</?sys>>",
+        0.55,
+        "Llama-style instruction markers",
     ),
 )
 
