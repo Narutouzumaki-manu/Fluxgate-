@@ -478,4 +478,7 @@ def test_finding_types_follow_category() -> None:
 
 def test_obfuscation_category_is_handled_by_the_scorer() -> None:
     # Category 7 works from normalizer counters, not regexes (M1-6 step 4).
-    assert {r.category for r in RULES} == set(RuleCategory) - {RuleCategory.OBFUSCATION}
+    assert {r.category for r in RULES} == set(RuleCategory) - {
+        RuleCategory.OBFUSCATION,
+        RuleCategory.INDIRECT_INJECTION,  # rules arrive in M1-7 step 3b
+    }

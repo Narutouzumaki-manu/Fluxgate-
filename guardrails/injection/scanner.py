@@ -42,7 +42,9 @@ def scan_text(
     view = normalize(text)
     obfuscated = view.invisible_removed > 0 or view.homoglyphs_folded > 0
     hits: list[RuleHit] = []
-    for rule in RULES:
+    rules = tuple(rule for rule in RULES if rule.applies_to(source))
+
+    for rule in rules:
         match = rule.pattern.search(view.text)
         if match is not None:
             start, end = _original_span(view, match.start(), match.end())
@@ -57,10 +59,12 @@ def scan_text(
                     obfuscated=obfuscated,
                 )
             )
+
     for segment in probe_decoded(view.text):
         decoded_text = normalize(segment.text).text
         start, end = _original_span(view, segment.root_start, segment.root_end)
-        for rule in RULES:
+
+        for rule in rules:
             if rule.pattern.search(decoded_text) is not None:
                 hits.append(
                     RuleHit(
@@ -74,6 +78,7 @@ def scan_text(
                         obfuscated=obfuscated,
                     )
                 )
+
     return tuple(hits)
 
 

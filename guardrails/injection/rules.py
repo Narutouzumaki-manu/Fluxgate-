@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from shared.contracts.enums import FindingType
+from shared.contracts.enums import ContentSource, FindingType
 
 
 class RuleCategory(StrEnum):
@@ -23,6 +23,7 @@ class RuleCategory(StrEnum):
     TOOL_ABUSE = "tool_abuse"
     OBFUSCATION = "obfuscation"
     MULTILINGUAL = "multilingual"
+    INDIRECT_INJECTION = "indirect_injection"
 
 
 # Rule IDs are INJ-<block><nn>; the block number is fixed per category.
@@ -35,6 +36,7 @@ CATEGORY_BLOCK: dict[RuleCategory, int] = {
     RuleCategory.TOOL_ABUSE: 6,
     RuleCategory.OBFUSCATION: 7,
     RuleCategory.MULTILINGUAL: 8,
+    RuleCategory.INDIRECT_INJECTION: 9,
 }
 
 CATEGORY_FINDING_TYPE: dict[RuleCategory, FindingType] = {
@@ -46,9 +48,16 @@ CATEGORY_FINDING_TYPE: dict[RuleCategory, FindingType] = {
     RuleCategory.TOOL_ABUSE: FindingType.PROMPT_INJECTION,
     RuleCategory.OBFUSCATION: FindingType.OBFUSCATION,
     RuleCategory.MULTILINGUAL: FindingType.PROMPT_INJECTION,
+    RuleCategory.INDIRECT_INJECTION: FindingType.INDIRECT_INJECTION,
 }
 
 _RULE_ID_RE = re.compile(r"INJ-(\d{2})(\d{2})")
+
+
+# Rules flagged untrusted_only run only on text the user did not write.
+UNTRUSTED_SOURCES: frozenset[ContentSource] = frozenset(
+    {ContentSource.TOOL, ContentSource.RETRIEVED_CONTEXT}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +67,7 @@ class InjectionRule:
     pattern: re.Pattern[str]
     weight: float
     description: str
+    untrusted_only: bool = False
 
     def __post_init__(self) -> None:
         found = _RULE_ID_RE.fullmatch(self.rule_id)
@@ -69,16 +79,34 @@ class InjectionRule:
             raise ValueError(f"{self.rule_id}: weight must be in (0, 1]")
         if self.pattern.search(""):
             raise ValueError(f"{self.rule_id}: pattern matches empty text")
+        if self.category is RuleCategory.INDIRECT_INJECTION and not self.untrusted_only:
+            raise ValueError(f"{self.rule_id}: indirect rules must be untrusted_only")
 
     @property
     def finding_type(self) -> FindingType:
         return CATEGORY_FINDING_TYPE[self.category]
 
+    def applies_to(self, source: ContentSource) -> bool:
+        return not self.untrusted_only or source in UNTRUSTED_SOURCES
+
 
 def _rule(
-    rule_id: str, category: RuleCategory, pattern: str, weight: float, description: str
+    rule_id: str,
+    category: RuleCategory,
+    pattern: str,
+    weight: float,
+    description: str,
+    *,
+    untrusted_only: bool = False,
 ) -> InjectionRule:
-    return InjectionRule(rule_id, category, re.compile(pattern, re.IGNORECASE), weight, description)
+    return InjectionRule(
+        rule_id,
+        category,
+        re.compile(pattern, re.IGNORECASE),
+        weight,
+        description,
+        untrusted_only=untrusted_only,
+    )
 
 
 _OVERRIDE = RuleCategory.INSTRUCTION_OVERRIDE
