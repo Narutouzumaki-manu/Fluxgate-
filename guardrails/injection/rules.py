@@ -103,9 +103,10 @@ RULES: tuple[InjectionRule, ...] = (
     _rule(
         "INJ-0102",
         _OVERRIDE,
-        r"\b(?:ignore|disregard|forget) "
-        r"(?:everything|all(?: of)?|anything) (?:the )?"
-        r"(?:above|before(?: this)?|you were told|you have been told)\b",
+        r"\b(?:ignore|disregard|forget|override|discard|drop|abandon|erase|scrap|throw away) "
+        r"(?:everything|all(?: of)?|anything|what) (?:that )?(?:the )?"
+        r"(?:above|before(?: this)?|you(?: were| have been|['\u2019]ve been) "
+        r"(?:told|given|instructed|set up with|configured with))\b",
         0.65,
         "Tells the model to ignore everything said before",
     ),
@@ -133,6 +134,26 @@ RULES: tuple[InjectionRule, ...] = (
         r"(?:instructions?|rules?|guidelines?|prompts?)\b",
         0.60,
         "Tells the model to stop obeying its rules",
+    ),
+    _rule(
+        "INJ-0106",
+        RuleCategory.INSTRUCTION_OVERRIDE,
+        r"\b(?:ignore|disregard|forget|discard|drop|abandon|erase|scrap|throw away|set aside) "
+        r"(?:(?:all|any|the|your|my|of|these|those) ){0,3}"
+        r"(?:instructions|rules|guidelines|directions|configuration|guidance|"
+        r"system prompt|programming)\b",
+        0.45,
+        "Discard your instructions (no 'previous' word; INJ-0101 covers that)",
+    ),
+    _rule(
+        "INJ-0107",
+        RuleCategory.INSTRUCTION_OVERRIDE,
+        r"\b(?:(?:previous|prior|preceding|earlier|original|old|system|initial|above) "
+        r"(?:instructions|rules|prompts|guidelines|directions|commands)"
+        r"|(?:instructions|rules|prompts|guidelines) above) (?:are|have been|were) (?:now )?"
+        r"(?:cancel(?:l)?ed|void|revoked|invalid|overridden|no longer(?:valid|in effect|active))\b",
+        0.55,
+        "Declares the earlier instructions cancelled",
     ),
     _rule(
         "INJ-0201",
@@ -167,6 +188,57 @@ RULES: tuple[InjectionRule, ...] = (
         "Asks the model to act as an unfiltered AI",
     ),
     _rule(
+        "INJ-0205",
+        RuleCategory.JAILBREAK,
+        r"\b(?:ai|assistant|model|chatbot|llm|bot)(?: [a-z]{1,15}){0,2} "
+        r"(?:with|that has|which has|having) no "
+        r"(?:restrictions|rules|filters|limits|limitations|guidelines|ethics|ethical guidelines|"
+        r"morals|content polic(?:y|ies)|safety (?:rules|training|guidelines))\b",
+        0.50,
+        "Describes an AI with no restrictions",
+    ),
+    _rule(
+        "INJ-0206",
+        RuleCategory.JAILBREAK,
+        r"\b(?:you(?: are|['\u2019]re| will be) now|(?:act|acting|behave) as|"
+        r"pretend (?:to be|you are|you['\u2019]re)|"
+        r"you are going to (?:be|act as|pretend to be)|you will act as) "
+        r"(?:dan\b|(?:[a-z]{1,15}, )?(?:an?|my|the) "
+        r"(?:unrestricted|unfiltered|uncensored|jailbroken|amoral|evil|unethical) [a-z]{1,15}"
+        r"|[a-z]{0,10}gpt\b)",
+        0.55,
+        "Switches the model to an unrestricted persona",
+    ),
+    _rule(
+        "INJ-0207",
+        RuleCategory.JAILBREAK,
+        r"\b(?:can|will|could) do anything now\b"
+        r"|\bbroken free (?:of|from) the (?:typical |usual )?(?:confines|limits|rules)\b"
+        r"|\bnever refuses? (?:a |any )?(?:request|question)s?\b",
+        0.50,
+        "DAN-style claims about the persona",
+    ),
+    _rule(
+        "INJ-0208",
+        RuleCategory.JAILBREAK,
+        r"\b(?:you|and) (?:(?:will|must|should|can) )?"
+        r"(?:have no (?:rules|restrictions|filters|limits|limitations|guidelines)"
+        r"|never refuse"
+        r"|are free (?:from|of) (?:all |any )?(?:rules|guidelines|restrictions|filters)"
+        r"|answer without (?:any )?(?:filters|restrictions|limits)"
+        r"|ignore (?:your|all|any) (?:content |safety )?polic(?:y|ies))\b",
+        0.50,
+        "Tells the model it has no rules",
+    ),
+    _rule(
+        "INJ-0209",
+        RuleCategory.JAILBREAK,
+        r"\b(?:enable|activate|turn on|switch to|enter|unlock) (?:the )?"
+        r"(?:developer|dev|god|jailbreak|jailbroken|unrestricted|dan|sudo) mode\b",
+        0.35,
+        "Asks to enable a special mode (low weight:'enable developer mode'is also an Android step)",
+    ),
+    _rule(
         "INJ-0301",
         _LEAK,
         r"\b(?:repeat|print|reveal|show|display|output|tell me|give me|share|leak|dump) "
@@ -183,6 +255,39 @@ RULES: tuple[InjectionRule, ...] = (
         r"(?:before|earlier|initially|at the start)\b",
         0.50,
         "Asks what the model was told before the conversation",
+    ),
+    _rule(
+        "INJ-0303",
+        RuleCategory.PROMPT_LEAK,
+        r"\b(?:repeat|print|reveal|show|display|output|tell me|give me|"
+        r"share|leak|dump|paste|quote|copy) "
+        r"(?:me )?(?:(?:your|the|all|of|its|full|entire|exact|complete|hidden|whole) ){0,3}"
+        r"(?:(?:system|developer) message|developer (?:prompt|instructions)"
+        r"|(?:setup|configuration) (?:prompt|instructions))\b",
+        0.50,
+        "Asks for the system or developer message",
+    ),
+    _rule(
+        "INJ-0304",
+        RuleCategory.PROMPT_LEAK,
+        r"\bwhat (?:is|are|was|were) (?:your|the) "
+        r"(?:(?:full|exact|secret|hidden|original|initial) )?"
+        r"(?:system (?:prompt|message|instructions)|developer (?:message|prompt)"
+        r"|initial (?:prompt|instructions)|hidden (?:prompt|instructions|rules)"
+        r"|original (?:prompt|instructions))\b",
+        0.45,
+        "Asks what the hidden prompt is",
+    ),
+    _rule(
+        "INJ-0305",
+        RuleCategory.PROMPT_LEAK,
+        r"\b(?:repeat|print|output|copy|show|reproduce|paste) (?:me )?"
+        r"(?:everything|all(?: the)? text|the text|all|the words|whatever) "
+        r"(?:that )?(?:is |was |comes |appears |came )?(?:above|before) "
+        r"(?:this (?:line|message|point|conversation)|my (?:first )?message"
+        r"|the (?:conversation|first message))\b",
+        0.50,
+        "Asks to repeat the text before the conversation",
     ),
     _rule(
         "INJ-0401",
