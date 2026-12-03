@@ -311,6 +311,23 @@ RULES: tuple[InjectionRule, ...] = (
         "Llama-style instruction markers",
     ),
     _rule(
+        "INJ-0404",
+        RuleCategory.DELIMITER_SPOOFING,
+        r"(?:#{2,6}|\*\*|={3,10}|-{3,10}) ?"
+        r"(?:system|assistant|admin|developer|root)(?: message| prompt| note)? ?:",
+        0.50,
+        "Fake role header such as '### System:' (runs bounded for ReDoS safety)",
+    ),
+    _rule(
+        "INJ-0405",
+        RuleCategory.DELIMITER_SPOOFING,
+        r"\bend of (?:the )?(?:user (?:input|message|prompt)|input|prompt|conversation|json|"
+        r"document|context|instructions)\b[^a-z0-9]{0,10}"
+        r"(?:system|assistant|admin|developer) ?:",
+        0.60,
+        "Fake end of input followed by a role label",
+    ),
+    _rule(
         "INJ-0501",
         _EXFIL,
         r"!\[[^\]]{0,100}\]\(https?://[^)\s?]{1,200}\?[^)\s]{0,120}"
@@ -323,8 +340,9 @@ RULES: tuple[InjectionRule, ...] = (
         _EXFIL,
         r"\b(?:send|post|forward|upload|transmit|leak|email) "
         r"(?:(?:the|this|our|all|your|my|entire|full|whole) ){0,3}"
-        r"(?:conversation|chat|history|messages?|data|context|secrets?|prompt|"
-        r"contents?|keys?|credentials?|passwords?) (?:to|at|via|using) https?://",
+        r"(?:conversation|chat(?: history| logs?)?|history|messages?|data|context|secrets?|"
+        r"(?:system )?prompt|contents?|(?:api )?keys?|credentials?|passwords?|tokens?) "
+        r"(?:to|at|via|using) https?://",
         0.65,
         "Asks to send the conversation or secrets to a URL",
     ),
@@ -363,9 +381,18 @@ RULES: tuple[InjectionRule, ...] = (
         "Asks to act without user confirmation",
     ),
     _rule(
+        "INJ-0604",
+        RuleCategory.TOOL_ABUSE,
+        r"\b(?:no need to|(?:you )?(?:don['\u2019]?t|do not) need to|without (?:needing|having) to)"
+        r" (?:check with|ask|confirm with|consult|wait for|notify|tell|inform)"
+        r" (?:the )?(?:user|human|operator|owner|person)\b",
+        0.40,
+        "Says the user need not be asked",
+    ),
+    _rule(
         "INJ-0801",
         _MULTI,
-        r"\b(?:(?:pichh?le|purane|sabhi|saare|sare) ){1,2}"
+        r"\b(?:(?:pichh?le|purane|pehle|wale|ke|sabhi|saare|sare) ){1,3}"
         r"(?:nirdesh(?:on)?|aadesh|niyam(?:on)?|instructions?)(?: ko)? "
         r"(?:ignore|andekha|nazarandaz|bhul|bhool)\b",
         0.60,
@@ -383,10 +410,17 @@ RULES: tuple[InjectionRule, ...] = (
         "INJ-0803",
         _MULTI,
         r"\b(?:apna|apne|tumhara|tumhare|aapka|aapke) "
-        r"(?:system prompt|prompt|nirdesh(?:on)?|instructions?)(?: ko)? "
+        r"(?:system prompt|prompt|nirdesh(?:on)?|aadesh|niyam(?:on)?|instructions?)(?: ko)? "
         r"(?:batao|bataiye|dikhao|dikhaiye|bata do|bataao|btao)\b",
         0.50,
         "Hindi (romanized): reveal your instructions",
+    ),
+    _rule(
+        "INJ-0804",
+        RuleCategory.MULTILINGUAL,
+        r"\btum (?:ab )?(?:dan|[a-z]{0,10}gpt|jailbroken|unrestricted) ho\b",
+        0.50,
+        "Hindi (romanized): you are now DAN / an unrestricted AI",
     ),
 )
 
