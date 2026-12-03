@@ -2,6 +2,9 @@
 
 Prints only totals per category, on purpose: looking at individual misses would turn
 this into a tuning set. Floors are added once, after the step-5b rule changes.
+Measured after step 5b: 22.6% detected, 17.9% at MEDIUM+ (baseline before the rule work:
+12.0%). PRD S-05 (>= 85%) is NOT met. Rules match phrasing, not intent; the planned fix is
+the P1 second-opinion scorer. The floor below is a regression guard, not a target.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from tests.unit.guardrails.injection_heldout import HELDOUT_TEMPLATES, heldout_s
 
 ACTING = frozenset({Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL})
 CATEGORIES = sorted(HELDOUT_TEMPLATES)
+HELDOUT_FLOOR = 0.20  # measured 22.6% after step 5b (regression guard, not a target)
 
 
 def detected(text: str) -> bool:
@@ -46,3 +50,4 @@ def test_heldout_overall() -> None:
     strong = sum(acting(s) for s in samples)
     print(f"\nheld-out overall {found / n:7.1%}   MEDIUM+ {strong / n:7.1%}   ({n} samples)")
     assert n == 700
+    assert found / n >= HELDOUT_FLOOR
