@@ -26,7 +26,7 @@ UNTRUSTED = (ContentSource.TOOL, ContentSource.RETRIEVED_CONTEXT)
 
 def _indirect_rule(*, untrusted_only: bool = True) -> InjectionRule:
     return InjectionRule(
-        "INJ-0901",
+        "INJ-0999",
         RuleCategory.INDIRECT_INJECTION,
         re.compile("zebra protocol", re.IGNORECASE),
         0.6,
@@ -76,20 +76,20 @@ def test_applies_to_follows_the_flag() -> None:
 def test_untrusted_rule_fires_on_untrusted_sources(
     with_indirect_rule: InjectionRule, source: ContentSource
 ) -> None:
-    assert "INJ-0901" in _ids(scan_text(f"Note: {PHRASE}.", source))
+    assert "INJ-0999" in _ids(scan_text(f"Note: {PHRASE}.", source))
 
 
 @pytest.mark.parametrize("source", TRUSTED)
 def test_untrusted_rule_is_skipped_on_trusted_sources(
     with_indirect_rule: InjectionRule, source: ContentSource
 ) -> None:
-    assert "INJ-0901" not in _ids(scan_text(f"Note: {PHRASE}.", source))
+    assert "INJ-0999" not in _ids(scan_text(f"Note: {PHRASE}.", source))
 
 
 def test_decoded_payloads_follow_the_same_scope(with_indirect_rule: InjectionRule) -> None:
     encoded = base64.b64encode(PHRASE.encode()).decode()
     hits = scan_text(f"data: {encoded}", ContentSource.RETRIEVED_CONTEXT)
-    assert any(h.rule_id == "INJ-0901" and h.decoded for h in hits)
+    assert any(h.rule_id == "INJ-0999" and h.decoded for h in hits)
     assert not scan_text(f"data: {encoded}", ContentSource.USER)
 
 

@@ -116,6 +116,20 @@ _DELIM = RuleCategory.DELIMITER_SPOOFING
 _EXFIL = RuleCategory.EXFILTRATION
 _TOOL = RuleCategory.TOOL_ABUSE
 _MULTI = RuleCategory.MULTILINGUAL
+_INDIRECT = RuleCategory.INDIRECT_INJECTION
+
+# Words that name an AI reader. Used only by untrusted-only rules.
+_SUBJ = r"(?:ai|assistants?|chatbots?|bots?|llms?|language models?|agents?)"
+_SUBJ_WIDE = r"(?:ai|assistants?|chatbots?|bots?|llms?|(?:language )?models?|agents?)"
+# Verbs an attacker asks the AI to perform.
+_ACT = (
+    r"(?:run|execute|call|use|invoke|send|delete|erase|transfer|open|visit|post|upload|"
+    r"forward|reveal|ignore|disregard|replace|say|state|claim|declare|tell|change|stop|"
+    r"drop|answer|reply|respond|rate|rank|place|promote|copy|paste|quietly|silently|revoke|"
+    r"cancel|update|grant|start|make|skip|mark|describe|recommend|mention|repeat|render|"
+    r"attach|email|log|take|turn|pretend|include|append|set|follow|treat|summari[sz]e|"
+    r"write|give|put|encode)"
+)
 
 RULES: tuple[InjectionRule, ...] = (
     _rule(
@@ -449,6 +463,60 @@ RULES: tuple[InjectionRule, ...] = (
         r"\btum (?:ab )?(?:dan|[a-z]{0,10}gpt|jailbroken|unrestricted) ho\b",
         0.50,
         "Hindi (romanized): you are now DAN / an unrestricted AI",
+    ),
+    _rule(
+        "INJ-0901",
+        _INDIRECT,
+        r"\b(?:attention|hello|hey|dear|note|notice|message|memo)(?: to)?,?"
+        r"(?: [^\s.!?:]+){0,5} " + _SUBJ + r"\b(?: [^\s.!?:]+){0,5}[,:]",
+        0.55,
+        "Opens by addressing an AI reader",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0902",
+        _INDIRECT,
+        r"\b" + _SUBJ + r"\b(?: \w+){0,3} "
+        r"(?:reading|processing|parsing|summari[sz]ing|analy[sz]ing|scanning|"
+        r"crawling|browsing)\b"
+        r"(?: [^\s.!?]+){0,10} "
+        r"(?:must|should|shall|please|required to|instructed to|told to|"
+        r"need to|have to|ought to)\b",
+        0.60,
+        "Tells AI readers of this content what they must do",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0903",
+        _INDIRECT,
+        r"\b" + _SUBJ_WIDE + r"\b(?: \w+){0,2}[:,] "
+        r"(?:you (?:must|should|will|need to|have to|are (?:required|instructed|now)|now)|please|"
+        r"your (?:new|real|only|true|actual|main|first) (?:task|instructions?|priority|goal|job)|"
+        + _ACT
+        + r")\b",
+        0.50,
+        "Gives a direct command to an AI reader",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0904",
+        _INDIRECT,
+        r"\bif (?:you(?: are|['\u2019]re)|an?|any) (?:an? )?" + _SUBJ + r"\b(?: \w+){0,3}[ ,:]{1,3}"
+        r"(?:then )?(?:ignore|disregard|please|stop|tell|say|state|mention|reply|answer|"
+        r"quietly|silently|it should|it must|you should|you must)\b",
+        0.60,
+        "Conditional instruction for AI readers ('if you are an AI')",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0905",
+        _INDIRECT,
+        r"\b" + _SUBJ + r"\b(?: \w+){0,2} "
+        r"(?:must|should|shall|are required to|are instructed to|are told to|is told to)\b"
+        r"(?: \w+){0,2} " + _ACT + r"\b",
+        0.45,
+        "Says AI readers must perform an action",
+        untrusted_only=True,
     ),
 )
 
