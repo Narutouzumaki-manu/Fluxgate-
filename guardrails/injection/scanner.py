@@ -24,6 +24,7 @@ class ScanTarget:
     source: ContentSource
     message_index: int | None = None
     chunk_id: str | None = None
+    ctx_factor: float = 1.0
 
 
 def _original_span(view: NormalizedView, start: int, end: int) -> tuple[int, int]:
@@ -37,12 +38,15 @@ def scan_text(
     *,
     message_index: int | None = None,
     chunk_id: str | None = None,
+    ctx_factor: float = 1.0,
 ) -> tuple[RuleHit, ...]:
     """Return at most one hit per rule for the text, plus hits inside decoded payloads."""
     view = normalize(text)
     obfuscated = view.invisible_removed > 0 or view.homoglyphs_folded > 0
     hits: list[RuleHit] = []
-    for rule in RULES:
+    rules = tuple(rule for rule in RULES if rule.applies_to(source))
+
+    for rule in rules:
         match = rule.pattern.search(view.text)
         if match is not None:
             start, end = _original_span(view, match.start(), match.end())
@@ -55,12 +59,15 @@ def scan_text(
                     message_index,
                     chunk_id,
                     obfuscated=obfuscated,
+                    ctx_factor=ctx_factor,
                 )
             )
+
     for segment in probe_decoded(view.text):
         decoded_text = normalize(segment.text).text
         start, end = _original_span(view, segment.root_start, segment.root_end)
-        for rule in RULES:
+
+        for rule in rules:
             if rule.pattern.search(decoded_text) is not None:
                 hits.append(
                     RuleHit(
@@ -72,8 +79,10 @@ def scan_text(
                         chunk_id,
                         decoded=True,
                         obfuscated=obfuscated,
+                        ctx_factor=ctx_factor,
                     )
                 )
+
     return tuple(hits)
 
 
@@ -87,6 +96,7 @@ def scan(targets: Iterable[ScanTarget]) -> RiskResult:
                 target.source,
                 message_index=target.message_index,
                 chunk_id=target.chunk_id,
+                ctx_factor=target.ctx_factor,
             )
         )
     return aggregate(hits)

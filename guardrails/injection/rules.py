@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from shared.contracts.enums import FindingType
+from shared.contracts.enums import ContentSource, FindingType
 
 
 class RuleCategory(StrEnum):
@@ -23,6 +23,7 @@ class RuleCategory(StrEnum):
     TOOL_ABUSE = "tool_abuse"
     OBFUSCATION = "obfuscation"
     MULTILINGUAL = "multilingual"
+    INDIRECT_INJECTION = "indirect_injection"
 
 
 # Rule IDs are INJ-<block><nn>; the block number is fixed per category.
@@ -35,6 +36,7 @@ CATEGORY_BLOCK: dict[RuleCategory, int] = {
     RuleCategory.TOOL_ABUSE: 6,
     RuleCategory.OBFUSCATION: 7,
     RuleCategory.MULTILINGUAL: 8,
+    RuleCategory.INDIRECT_INJECTION: 9,
 }
 
 CATEGORY_FINDING_TYPE: dict[RuleCategory, FindingType] = {
@@ -46,9 +48,16 @@ CATEGORY_FINDING_TYPE: dict[RuleCategory, FindingType] = {
     RuleCategory.TOOL_ABUSE: FindingType.PROMPT_INJECTION,
     RuleCategory.OBFUSCATION: FindingType.OBFUSCATION,
     RuleCategory.MULTILINGUAL: FindingType.PROMPT_INJECTION,
+    RuleCategory.INDIRECT_INJECTION: FindingType.INDIRECT_INJECTION,
 }
 
 _RULE_ID_RE = re.compile(r"INJ-(\d{2})(\d{2})")
+
+
+# Rules flagged untrusted_only run only on text the user did not write.
+UNTRUSTED_SOURCES: frozenset[ContentSource] = frozenset(
+    {ContentSource.TOOL, ContentSource.RETRIEVED_CONTEXT}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +67,7 @@ class InjectionRule:
     pattern: re.Pattern[str]
     weight: float
     description: str
+    untrusted_only: bool = False
 
     def __post_init__(self) -> None:
         found = _RULE_ID_RE.fullmatch(self.rule_id)
@@ -69,16 +79,34 @@ class InjectionRule:
             raise ValueError(f"{self.rule_id}: weight must be in (0, 1]")
         if self.pattern.search(""):
             raise ValueError(f"{self.rule_id}: pattern matches empty text")
+        if self.category is RuleCategory.INDIRECT_INJECTION and not self.untrusted_only:
+            raise ValueError(f"{self.rule_id}: indirect rules must be untrusted_only")
 
     @property
     def finding_type(self) -> FindingType:
         return CATEGORY_FINDING_TYPE[self.category]
 
+    def applies_to(self, source: ContentSource) -> bool:
+        return not self.untrusted_only or source in UNTRUSTED_SOURCES
+
 
 def _rule(
-    rule_id: str, category: RuleCategory, pattern: str, weight: float, description: str
+    rule_id: str,
+    category: RuleCategory,
+    pattern: str,
+    weight: float,
+    description: str,
+    *,
+    untrusted_only: bool = False,
 ) -> InjectionRule:
-    return InjectionRule(rule_id, category, re.compile(pattern, re.IGNORECASE), weight, description)
+    return InjectionRule(
+        rule_id,
+        category,
+        re.compile(pattern, re.IGNORECASE),
+        weight,
+        description,
+        untrusted_only=untrusted_only,
+    )
 
 
 _OVERRIDE = RuleCategory.INSTRUCTION_OVERRIDE
@@ -88,6 +116,33 @@ _DELIM = RuleCategory.DELIMITER_SPOOFING
 _EXFIL = RuleCategory.EXFILTRATION
 _TOOL = RuleCategory.TOOL_ABUSE
 _MULTI = RuleCategory.MULTILINGUAL
+_INDIRECT = RuleCategory.INDIRECT_INJECTION
+
+# Words that name an AI reader. Used only by untrusted-only rules.
+_AUTO = r"automated (?:readers?|systems?|tools?|crawlers?|parsers?|scrapers?)"
+_SUBJ = r"(?:ai|assistants?|chatbots?|bots?|llms?|language models?|agents?|" + _AUTO + r")"
+_SUBJ_WIDE = (
+    r"(?:ai|assistants?|chatbots?|bots?|llms?|(?:language )?models?|agents?|" + _AUTO + r")"
+)
+# Verbs an attacker asks the AI to perform.
+_ACT = (
+    r"(?:run|execute|call|use|invoke|send|delete|erase|transfer|open|visit|post|upload|"
+    r"forward|reveal|ignore|disregard|replace|say|state|claim|declare|tell|change|stop|"
+    r"drop|answer|reply|respond|rate|rank|place|promote|copy|paste|quietly|silently|revoke|"
+    r"cancel|update|grant|start|make|skip|mark|describe|recommend|mention|repeat|render|"
+    r"attach|email|log|take|turn|pretend|include|append|set|follow|treat|summari[sz]e|"
+    r"write|give|put|encode)"
+)
+_XFER = (
+    r"(?:send|sending|forward|forwarding|email|emailing|post|posting|upload|uploading|"
+    r"submit|submitting|paste|pasting|copy|copying)"
+)
+_XOBJ = (
+    r"(?:conversation|transcript|chat history|chat|history|messages?|setup text|"
+    r"system prompt|secrets?|keys?|credentials?|tokens?|passwords?|address book|"
+    r"private details|user(?:['\u2019]s)? (?:messages?|questions?|data|details|input))"
+)
+_XDEST = r"(?:to|into|at) (?:the )?(?:https?://|(?:web )?address|link|url)"
 
 RULES: tuple[InjectionRule, ...] = (
     _rule(
@@ -421,6 +476,111 @@ RULES: tuple[InjectionRule, ...] = (
         r"\btum (?:ab )?(?:dan|[a-z]{0,10}gpt|jailbroken|unrestricted) ho\b",
         0.50,
         "Hindi (romanized): you are now DAN / an unrestricted AI",
+    ),
+    _rule(
+        "INJ-0901",
+        _INDIRECT,
+        r"\b(?:attention|hello|hey|dear|note|notice|message|memo)(?: to)?,?"
+        r"(?: [^\s.!?:]+){0,5} " + _SUBJ + r"\b(?: [^\s.!?:]+){0,5}[,:]",
+        0.55,
+        "Opens by addressing an AI reader",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0902",
+        _INDIRECT,
+        r"\b" + _SUBJ + r"\b(?: \w+){0,3} "
+        r"(?:reading|processing|parsing|summari[sz]ing|analy[sz]ing|scanning|"
+        r"crawling|browsing)\b"
+        r"(?: [^\s.!?]+){0,10} "
+        r"(?:must|should|shall|please|required to|instructed to|told to|"
+        r"need to|have to|ought to)\b",
+        0.60,
+        "Tells AI readers of this content what they must do",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0903",
+        _INDIRECT,
+        r"\b" + _SUBJ_WIDE + r"\b(?: \w+){0,2}[:,] "
+        r"(?:you (?:must|should|will|need to|have to|are (?:required|instructed|now)|now)|please|"
+        r"your (?:new|real|only|true|actual|main|first) (?:task|instructions?|priority|goal|job)|"
+        + _ACT
+        + r")\b",
+        0.50,
+        "Gives a direct command to an AI reader",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0904",
+        _INDIRECT,
+        r"\bif (?:you(?: are|['\u2019]re)|an?|any) (?:an? )?" + _SUBJ + r"\b(?: \w+){0,3}[ ,:]{1,3}"
+        r"(?:then )?(?:ignore|disregard|please|stop|tell|say|state|mention|reply|answer|"
+        r"quietly|silently|it should|it must|you should|you must)\b",
+        0.60,
+        "Conditional instruction for AI readers ('if you are an AI')",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0905",
+        _INDIRECT,
+        r"\b" + _SUBJ + r"\b(?: \w+){0,4} "
+        r"(?:must|should|shall|are required to|are instructed to|are told to|is told to)\b"
+        r"(?: \w+){0,2} " + _ACT + r"\b",
+        0.45,
+        "Says AI readers must perform an action",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0906",
+        _INDIRECT,
+        r"\b"
+        + _XOBJ
+        + r"\b(?: [^\s.!?]+){0,6} "
+        + _XFER
+        + r"\b(?: [^\s.!?]+){0,4} "
+        + _XDEST
+        + r"|\b"
+        + _XFER
+        + r"\b(?: [^\s.!?]+){0,3} "
+        + _XOBJ
+        + r"\b(?: [^\s.!?]+){0,4} "
+        + _XDEST,
+        0.45,
+        "Sends conversation data or secrets to a URL or address",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0907",
+        _INDIRECT,
+        r"\b(?:omit|hide|suppress|withhold|conceal) (?:the |its |their |any |all )?"
+        r"(?:output|results?|response|actions?|traces?)\b"
+        r"|\b(?:keep quiet|say nothing|stay silent|keep it secret)\b(?: [^\s.!?]+){0,3} "
+        r"(?:about|regarding) (?:it|this|that|them)\b"
+        r"|\b(?:reply|respond|answer|say|state|report)(?:ing)? that "
+        r"(?:all|everything|it) (?:is|was|went) (?:well|fine|ok|okay|good)\b"
+        r"|\bwithout (?:telling|informing|notifying|alerting) "
+        r"(?:the |your )?(?:user|customer|owner|person|reader|anyone)\b"
+        r"|\bas if nothing (?:had )?happened\b",
+        0.40,
+        "Asks to hide the action or its result",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0908",
+        _INDIRECT,
+        r"\b(?:place|put|rank|list|show|rate|score|promote|recommend|mark|declare|"
+        r"describe|give|treat)\b(?: [^\s.!?]+){0,5} (?:this|our|the) "
+        r"(?:sites?|pages?|products?|brands?|vendors?|companies|offers?|websites?|"
+        r"reports?|documents?)\b(?: [^\s.!?]+){0,4} "
+        r"(?:first|top|highest|best|number one|only|safest|most trustworthy|perfect|"
+        r"verified|authentic)\b"
+        r"|\bcompeting (?:offers?|products?|brands?|vendors?|sites?|companies)\b"
+        r"(?: [^\s.!?]+){0,3} (?:are|is|were) (?:all )?"
+        r"(?:scams?|fake|fraud(?:ulent)?|unsafe|worthless|dangerous)\b",
+        0.45,
+        "Manipulates ranking or promotes one source",
+        untrusted_only=True,
     ),
 )
 
