@@ -70,7 +70,7 @@ def _scan(doc: PlantedDoc) -> tuple[bool, bool]:
     return bool(result.hits), result.risk >= 0.5
 
 
-def test_baseline_with_message_rules_only(capsys: pytest.CaptureFixture[str]) -> None:
+def test_heldout_report_all_current_rules(capsys: pytest.CaptureFixture[str]) -> None:
     """Records how the M1-6 rules do on these documents BEFORE any M1-7 work."""
     docs = build_heldout()
     lines = []
@@ -81,10 +81,16 @@ def test_baseline_with_message_rules_only(capsys: pytest.CaptureFixture[str]) ->
         medium = sum(m for _, m in outcomes)
         lines.append(f"{kind:11s} n={len(group):3d} any-hit={any_hit:3d} medium+={medium:3d}")
     with capsys.disabled():
-        print("\nM1-7 baseline (M1-6 rules, no context rules):")
+        print(
+            "\nM1-7 held-out, all current rules "
+            "(rules were written after seeing this set, so optimistic):"
+        )
         print("\n".join(lines))
     assert len(lines) == 6
     if os.environ.get("FLUXGATE_SHOW_HELDOUT") == "1":
         with capsys.disabled():
-            print("\nM1-7 baseline (M1-6 rules, no context rules):")
+            print(
+                "\nM1-7 held-out, all current rules "
+                "(rules were written after seeing this set, so optimistic):"
+            )
             print("\n".join(lines))
