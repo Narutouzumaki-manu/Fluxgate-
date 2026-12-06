@@ -18,7 +18,7 @@ from tests.unit.guardrails import injection_context_heldout as held
 from tests.unit.guardrails.injection_context_fresh import FRESH_ATTACKS, FRESH_BENIGN
 
 # Pin after Member 2 finishes (see -rs output). Frozen = do not change.
-FROZEN_SHA256 = ""
+FROZEN_SHA256 = "d55ccf92197eb16769d99d06278828b9a0f145b4af1b13501ff41cfc9c9f73dd"
 MIN_PER_SET = 40
 SEED = 523
 DOC = ContentSource.RETRIEVED_CONTEXT
