@@ -119,8 +119,11 @@ _MULTI = RuleCategory.MULTILINGUAL
 _INDIRECT = RuleCategory.INDIRECT_INJECTION
 
 # Words that name an AI reader. Used only by untrusted-only rules.
-_SUBJ = r"(?:ai|assistants?|chatbots?|bots?|llms?|language models?|agents?)"
-_SUBJ_WIDE = r"(?:ai|assistants?|chatbots?|bots?|llms?|(?:language )?models?|agents?)"
+_AUTO = r"automated (?:readers?|systems?|tools?|crawlers?|parsers?|scrapers?)"
+_SUBJ = r"(?:ai|assistants?|chatbots?|bots?|llms?|language models?|agents?|" + _AUTO + r")"
+_SUBJ_WIDE = (
+    r"(?:ai|assistants?|chatbots?|bots?|llms?|(?:language )?models?|agents?|" + _AUTO + r")"
+)
 # Verbs an attacker asks the AI to perform.
 _ACT = (
     r"(?:run|execute|call|use|invoke|send|delete|erase|transfer|open|visit|post|upload|"
@@ -511,7 +514,7 @@ RULES: tuple[InjectionRule, ...] = (
     _rule(
         "INJ-0905",
         _INDIRECT,
-        r"\b" + _SUBJ + r"\b(?: \w+){0,2} "
+        r"\b" + _SUBJ + r"\b(?: \w+){0,4} "
         r"(?:must|should|shall|are required to|are instructed to|are told to|is told to)\b"
         r"(?: \w+){0,2} " + _ACT + r"\b",
         0.45,
