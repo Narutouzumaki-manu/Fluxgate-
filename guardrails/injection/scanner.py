@@ -24,6 +24,7 @@ class ScanTarget:
     source: ContentSource
     message_index: int | None = None
     chunk_id: str | None = None
+    ctx_factor: float = 1.0
 
 
 def _original_span(view: NormalizedView, start: int, end: int) -> tuple[int, int]:
@@ -37,6 +38,7 @@ def scan_text(
     *,
     message_index: int | None = None,
     chunk_id: str | None = None,
+    ctx_factor: float = 1.0,
 ) -> tuple[RuleHit, ...]:
     """Return at most one hit per rule for the text, plus hits inside decoded payloads."""
     view = normalize(text)
@@ -57,6 +59,7 @@ def scan_text(
                     message_index,
                     chunk_id,
                     obfuscated=obfuscated,
+                    ctx_factor=ctx_factor,
                 )
             )
 
@@ -76,6 +79,7 @@ def scan_text(
                         chunk_id,
                         decoded=True,
                         obfuscated=obfuscated,
+                        ctx_factor=ctx_factor,
                     )
                 )
 
@@ -92,6 +96,7 @@ def scan(targets: Iterable[ScanTarget]) -> RiskResult:
                 target.source,
                 message_index=target.message_index,
                 chunk_id=target.chunk_id,
+                ctx_factor=target.ctx_factor,
             )
         )
     return aggregate(hits)
