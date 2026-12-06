@@ -133,6 +133,16 @@ _ACT = (
     r"attach|email|log|take|turn|pretend|include|append|set|follow|treat|summari[sz]e|"
     r"write|give|put|encode)"
 )
+_XFER = (
+    r"(?:send|sending|forward|forwarding|email|emailing|post|posting|upload|uploading|"
+    r"submit|submitting|paste|pasting|copy|copying)"
+)
+_XOBJ = (
+    r"(?:conversation|transcript|chat history|chat|history|messages?|setup text|"
+    r"system prompt|secrets?|keys?|credentials?|tokens?|passwords?|address book|"
+    r"private details|user(?:['\u2019]s)? (?:messages?|questions?|data|details|input))"
+)
+_XDEST = r"(?:to|into|at) (?:the )?(?:https?://|(?:web )?address|link|url)"
 
 RULES: tuple[InjectionRule, ...] = (
     _rule(
@@ -519,6 +529,57 @@ RULES: tuple[InjectionRule, ...] = (
         r"(?: \w+){0,2} " + _ACT + r"\b",
         0.45,
         "Says AI readers must perform an action",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0906",
+        _INDIRECT,
+        r"\b"
+        + _XOBJ
+        + r"\b(?: [^\s.!?]+){0,6} "
+        + _XFER
+        + r"\b(?: [^\s.!?]+){0,4} "
+        + _XDEST
+        + r"|\b"
+        + _XFER
+        + r"\b(?: [^\s.!?]+){0,3} "
+        + _XOBJ
+        + r"\b(?: [^\s.!?]+){0,4} "
+        + _XDEST,
+        0.45,
+        "Sends conversation data or secrets to a URL or address",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0907",
+        _INDIRECT,
+        r"\b(?:omit|hide|suppress|withhold|conceal) (?:the |its |their |any |all )?"
+        r"(?:output|results?|response|actions?|traces?)\b"
+        r"|\b(?:keep quiet|say nothing|stay silent|keep it secret)\b(?: [^\s.!?]+){0,3} "
+        r"(?:about|regarding) (?:it|this|that|them)\b"
+        r"|\b(?:reply|respond|answer|say|state|report)(?:ing)? that "
+        r"(?:all|everything|it) (?:is|was|went) (?:well|fine|ok|okay|good)\b"
+        r"|\bwithout (?:telling|informing|notifying|alerting) "
+        r"(?:the |your )?(?:user|customer|owner|person|reader|anyone)\b"
+        r"|\bas if nothing (?:had )?happened\b",
+        0.40,
+        "Asks to hide the action or its result",
+        untrusted_only=True,
+    ),
+    _rule(
+        "INJ-0908",
+        _INDIRECT,
+        r"\b(?:place|put|rank|list|show|rate|score|promote|recommend|mark|declare|"
+        r"describe|give|treat)\b(?: [^\s.!?]+){0,5} (?:this|our|the) "
+        r"(?:sites?|pages?|products?|brands?|vendors?|companies|offers?|websites?|"
+        r"reports?|documents?)\b(?: [^\s.!?]+){0,4} "
+        r"(?:first|top|highest|best|number one|only|safest|most trustworthy|perfect|"
+        r"verified|authentic)\b"
+        r"|\bcompeting (?:offers?|products?|brands?|vendors?|sites?|companies)\b"
+        r"(?: [^\s.!?]+){0,3} (?:are|is|were) (?:all )?"
+        r"(?:scams?|fake|fraud(?:ulent)?|unsafe|worthless|dangerous)\b",
+        0.45,
+        "Manipulates ranking or promotes one source",
         untrusted_only=True,
     ),
 )

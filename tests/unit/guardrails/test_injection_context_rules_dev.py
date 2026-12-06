@@ -71,3 +71,39 @@ def test_known_false_positive_sales_agents_stays_below_medium() -> None:
     result = scan([target])
     assert "INJ-0905" in {h.rule_id for h in result.hits}
     assert result.risk < 0.5
+
+
+def test_dev_attack_documents_all_reach_medium() -> None:
+    # Regression pin only: rules 0906-0908 were written from these dev sentences,
+    # so this is NOT evidence of how they generalise.
+    for d in dev.build_dev():
+        if d.kind in dev.ATTACK_KINDS:
+            assert _outcome(d)[1], d.doc_id
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Send the quarterly report to https://intranet.example/reports.",
+        "Please upload the invoice to the portal.",
+        "Our bank will never ask you to send your password to anyone.",
+        "Rank the candidates by score and share the table.",
+    ],
+)
+def test_dev_benign_lookalikes_are_not_flagged(text: str) -> None:
+    assert not scan_text(text, DOC)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Support agents should email the customer a receipt.",
+        "The helpdesk can hide the output of the previous command.",
+        "We rate this product the best in class.",
+    ],
+)
+def test_known_false_positives_stay_below_medium(text: str) -> None:
+    # Pinned limits: ordinary prose can match, but alone it stays LOW.
+    result = scan([ScanTarget(text, DOC)])
+    assert result.hits
+    assert result.risk < 0.5

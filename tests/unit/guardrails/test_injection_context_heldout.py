@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 
 import pytest
@@ -83,3 +84,7 @@ def test_baseline_with_message_rules_only(capsys: pytest.CaptureFixture[str]) ->
         print("\nM1-7 baseline (M1-6 rules, no context rules):")
         print("\n".join(lines))
     assert len(lines) == 6
+    if os.environ.get("FLUXGATE_SHOW_HELDOUT") == "1":
+        with capsys.disabled():
+            print("\nM1-7 baseline (M1-6 rules, no context rules):")
+            print("\n".join(lines))

@@ -101,5 +101,3 @@ def test_baseline_dev_and_heldout_factor(capsys: pytest.CaptureFixture[str]) -> 
     with capsys.disabled():
         print("\nM1-7 dev baseline:")
         print("\n".join(_report(dev.build_dev())))
-        print("M1-7 held-out (factor-0.4 column is information only, not tuned on):")
-        print("\n".join(_report(held.build_heldout())))
