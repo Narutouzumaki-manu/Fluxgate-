@@ -11,12 +11,14 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from guardrails.actions import action_for_detection
 from guardrails.detection import Detection
+from guardrails.findings import finding_from_detection
 from guardrails.pii.redactor import sanitize_text
 from guardrails.pii.vault import Vault
 from guardrails.type_policy import type_policy
-from shared.contracts.enums import FindingType, RedactionAction
-from shared.contracts.guardrails import GuardrailPolicy
+from shared.contracts.enums import ContentSource, FindingType, RedactionAction
+from shared.contracts.guardrails import Finding, GuardrailPolicy
 from shared.contracts.openai_models import ChatCompletionRequest, ChatMessage
 
 __all__ = ["type_policy"]
@@ -29,6 +31,15 @@ _MAX_JSON_DEPTH = 32
 
 class _TooDeep(Exception):
     pass
+
+
+_SOURCE_BY_ROLE: dict[str, ContentSource] = {
+    "system": ContentSource.SYSTEM,
+    "developer": ContentSource.SYSTEM,
+    "user": ContentSource.USER,
+    "assistant": ContentSource.ASSISTANT,
+    "tool": ContentSource.TOOL,
+}
 
 
 @dataclass(frozen=True)
@@ -44,6 +55,7 @@ class RedactedItem:
 class SanitizedRequest:
     request: ChatCompletionRequest  # safe to send to a provider
     items: tuple[RedactedItem, ...]
+    findings: tuple[Finding, ...] = ()  # masks only, never the raw value
 
     @property
     def redaction_count(self) -> int:
@@ -60,6 +72,8 @@ class _Run:
         self.policy = policy
         self.vault = vault
         self.items: list[RedactedItem] = []
+        self.findings: list[Finding] = []
+        self.source = ContentSource.USER
 
     def _should_redact(self, d: Detection) -> bool:
         if d.type == FindingType.CUSTOM:  # forged placeholders are always neutralized
@@ -72,11 +86,31 @@ class _Run:
     def _restorable(self, finding_type: FindingType) -> bool:
         return type_policy(self.policy, finding_type).restore_in_response
 
+    def _finding(
+        self, s: str, d: Detection, action: RedactionAction, index: int, location: str
+    ) -> Finding:
+        plain = location == "content"
+        finding = finding_from_detection(
+            d,
+            s[d.start : d.end],
+            source=self.source,
+            message_index=index,
+            meta=None if plain else {"location": location},
+            action=action,
+        )
+        # Offsets are inside this one string: they locate the value in the message only
+        # when the string is the whole message content.
+        return finding if plain else finding.model_copy(update={"span": None})
+
     def text(self, s: str, index: int, location: str) -> str:
         result = sanitize_text(
             s, self.vault, should_redact=self._should_redact, restorable=self._restorable
         )
         self.items.extend(RedactedItem(index, location, d) for d in result.redacted)
+        for d in sorted((*result.redacted, *result.visible), key=lambda x: x.start):
+            action = action_for_detection(self.policy, d)
+            if action is not RedactionAction.ALLOW:
+                self.findings.append(self._finding(s, d, action, index, location))
         return result.text
 
     def _walk(self, value: Any, index: int, location: str, depth: int) -> Any:
@@ -97,6 +131,7 @@ class _Run:
     def arguments(self, raw: str, index: int, location: str) -> str:
         """Tool-call arguments are a JSON string: redact the values, keep the structure."""
         mark = len(self.items)
+        found_mark = len(self.findings)
         duplicates = False
 
         def build(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -110,6 +145,7 @@ class _Run:
             cleaned = self._walk(parsed, index, location, 0)
         except (ValueError, RecursionError, _TooDeep):
             del self.items[mark:]
+            del self.findings[found_mark:]
             return self.text(raw, index, location)  # not JSON, or too deep: plain text
         if len(self.items) == mark and not duplicates:
             return raw  # nothing found: leave the arguments exactly as sent
@@ -134,6 +170,7 @@ class _Run:
         return call
 
     def message(self, index: int, msg: ChatMessage) -> ChatMessage:
+        self.source = _SOURCE_BY_ROLE.get(msg.role, ContentSource.USER)
         update: dict[str, Any] = {}
         content = msg.content
         if isinstance(content, str):
@@ -157,4 +194,4 @@ def sanitize_request(
     run = _Run(policy, vault)
     messages = [run.message(i, m) for i, m in enumerate(work.messages)]
     clean = work.model_copy(update={"messages": messages, "fluxgate": None})
-    return SanitizedRequest(clean, tuple(run.items))
+    return SanitizedRequest(clean, tuple(run.items), tuple(run.findings))
