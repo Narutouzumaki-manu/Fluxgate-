@@ -42,6 +42,11 @@ _SOURCE_BY_ROLE: dict[str, ContentSource] = {
 }
 
 
+def source_for_role(role: str) -> ContentSource:
+    """Where a message came from. An unknown role is treated as untrusted user text."""
+    return _SOURCE_BY_ROLE.get(role, ContentSource.USER)
+
+
 @dataclass(frozen=True)
 class RedactedItem:
     """One redaction. Offsets are positions in the string that was sanitized, not the request."""
@@ -170,7 +175,7 @@ class _Run:
         return call
 
     def message(self, index: int, msg: ChatMessage) -> ChatMessage:
-        self.source = _SOURCE_BY_ROLE.get(msg.role, ContentSource.USER)
+        self.source = source_for_role(msg.role)
         update: dict[str, Any] = {}
         content = msg.content
         if isinstance(content, str):
