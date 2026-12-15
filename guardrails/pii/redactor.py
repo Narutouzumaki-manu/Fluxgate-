@@ -55,6 +55,7 @@ def _restore_nothing(_: FindingType) -> bool:
 class RedactionResult:
     text: str  # the redacted text
     redacted: tuple[Detection, ...]  # what was replaced, with offsets in the ORIGINAL text
+    visible: tuple[Detection, ...] = ()  # found but left visible by policy; ORIGINAL offsets
 
     @property
     def counts(self) -> dict[str, int]:
@@ -144,10 +145,17 @@ def sanitize_text(
 ) -> RedactionResult:
     """Find everything sensitive in `text` and replace it with placeholders."""
     view, detections = scan_text(text)
-    chosen = [d for d in detections if should_redact(d)]
-    originals = [
-        replace(d, start=start, end=end)
-        for d in chosen
-        for start, end in [view.original_span(d.start, d.end)]
-    ]
-    return redact_spans(text, originals, vault, restorable=restorable)
+    chosen: list[Detection] = []
+    left: list[Detection] = []
+    for d in detections:
+        (chosen if should_redact(d) else left).append(d)
+
+    def to_original(found: list[Detection]) -> list[Detection]:
+        return [
+            replace(d, start=start, end=end)
+            for d in found
+            for start, end in [view.original_span(d.start, d.end)]
+        ]
+
+    result = redact_spans(text, to_original(chosen), vault, restorable=restorable)
+    return replace(result, visible=tuple(to_original(left)))
