@@ -14,9 +14,12 @@ from typing import Any
 from guardrails.detection import Detection
 from guardrails.pii.redactor import sanitize_text
 from guardrails.pii.vault import Vault
+from guardrails.type_policy import type_policy
 from shared.contracts.enums import FindingType, RedactionAction
-from shared.contracts.guardrails import GuardrailPolicy, TypePolicy
+from shared.contracts.guardrails import GuardrailPolicy
 from shared.contracts.openai_models import ChatCompletionRequest, ChatMessage
+
+__all__ = ["type_policy"]
 
 # BLOCK is included on purpose: a blocked request should never be forwarded, but if one ever
 # were, the value must not be visible.
@@ -26,13 +29,6 @@ _MAX_JSON_DEPTH = 32
 
 class _TooDeep(Exception):
     pass
-
-
-def type_policy(policy: GuardrailPolicy, finding_type: FindingType) -> TypePolicy:
-    """The policy for a finding type. A type the policy does not list is redacted."""
-    if finding_type.value.startswith("secret_"):
-        return policy.secrets
-    return policy.pii.get(finding_type, TypePolicy())
 
 
 @dataclass(frozen=True)

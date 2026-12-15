@@ -8,7 +8,7 @@ effect on the decision comes from the risk score, so their action is ALLOW.
 from __future__ import annotations
 
 from guardrails.detection import Detection
-from guardrails.sanitize import type_policy
+from guardrails.type_policy import type_policy
 from shared.contracts.enums import FindingType, RedactionAction
 from shared.contracts.guardrails import GuardrailPolicy
 
