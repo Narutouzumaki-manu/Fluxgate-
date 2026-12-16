@@ -1,8 +1,7 @@
 """Guardrail engine: inbound analysis, response scan and stream redaction (M1-8).
 
 Detection is a risk assessment, not a guarantee. Known limits (see the handoff notes):
-a stream cannot block; scan_response returns only the first choice's scanned text until the
-contract gets dedicated fields; the response scan runs on the event loop.
+a stream cannot block; the response scan runs on the event loop.
 """
 
 from __future__ import annotations
@@ -17,7 +16,12 @@ from guardrails.stream.policy import stream_redactor_for
 from guardrails.stream.sliding_window import SlidingWindowRedactor
 from shared.config import Settings
 from shared.contracts.context import RequestContext
-from shared.contracts.guardrails import GuardrailPolicy, GuardrailResult, ResponseScanResult
+from shared.contracts.enums import Decision
+from shared.contracts.guardrails import (
+    GuardrailPolicy,
+    GuardrailResult,
+    ResponseScanResult,
+)
 from shared.contracts.openai_models import ChatCompletionRequest, ChatCompletionResponse
 from shared.contracts.protocols import GuardrailEngine
 from shared.errors import ConfigError
@@ -88,11 +92,15 @@ class PolicyGuardrailEngine:
         if scanned.scanned.choices:
             content = scanned.scanned.choices[0].message.content
             text = content if isinstance(content, str) else None
+        decision = response_decision(policy, scanned.findings)
+        blocked = decision is Decision.BLOCK
         return ResponseScanResult(
-            decision=response_decision(policy, scanned.findings),
+            decision=decision,
             findings=list(scanned.findings),
             redaction_count=scanned.redaction_count,
-            sanitized_text=text,
+            sanitized_text=None if blocked else text,
+            scanned_response=None if blocked else scanned.scanned,
+            client_response=None if blocked else scanned.client,
             latency_ms=(time.perf_counter() - started) * 1000,
         )
 

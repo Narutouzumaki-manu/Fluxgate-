@@ -230,17 +230,21 @@ async def test_a_missing_vault_is_handled() -> None:
     assert result.redaction_count == 1
 
 
-async def test_a_block_policy_blocks_the_response(tmp_path: Path) -> None:
+async def test_a_block_policy_blocks_the_response_and_hands_back_no_body(
+    tmp_path: Path,
+) -> None:
     settings = _settings(_variant_dir(tmp_path, response_scan__redact="response_scan__block"))
     engine = build_guardrail_engine(settings)
     result = await engine.scan_response(_ctx(), _response(f"Mail {EMAIL}"), _inbound())
     assert result.decision is Decision.BLOCK
-    assert result.sanitized_text is not None
-    assert EMAIL not in result.sanitized_text
+    assert result.findings
+    assert result.sanitized_text is None
+    assert result.scanned_response is None
+    assert result.client_response is None
+    assert EMAIL not in result.model_dump_json()
 
 
-async def test_only_the_first_choice_text_is_returned_for_now() -> None:
-    # PINNED LIMIT until the contract has dedicated fields for every choice and tool calls.
+async def test_sanitized_text_is_the_first_choices_scanned_text() -> None:
     engine = build_guardrail_engine(_settings())
     result = await engine.scan_response(_ctx(), _response("first", f"Mail {EMAIL}"), _inbound())
     assert result.sanitized_text == "first"
