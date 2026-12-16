@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from guardrails.actions import action_for_detection
@@ -52,15 +52,15 @@ class RedactedItem:
     """One redaction. Offsets are positions in the string that was sanitized, not the request."""
 
     message_index: int
-    location: str  # e.g. "content", "content[1].text", "tool_calls[0].function.arguments"
+    location: str
     detection: Detection
 
 
 @dataclass(frozen=True)
 class SanitizedRequest:
-    request: ChatCompletionRequest  # safe to send to a provider
+    request: ChatCompletionRequest
     items: tuple[RedactedItem, ...]
-    findings: tuple[Finding, ...] = ()  # masks only, never the raw value
+    findings: tuple[Finding, ...] = ()
 
     @property
     def redaction_count(self) -> int:
@@ -207,6 +207,7 @@ class SanitizedText:
     text: str
     redaction_count: int
     findings: tuple[Finding, ...]  # masks only; span None; message_index None
+    counts: dict[str, int] = field(default_factory=dict)  # e.g. {'pii_email': 1}
 
 
 def sanitize_extra_text(
@@ -220,4 +221,5 @@ def sanitize_extra_text(
     run = _Run(policy, vault)
     cleaned = run.text(text, 0, location)
     findings = tuple(f.model_copy(update={"message_index": None}) for f in run.findings)
-    return SanitizedText(cleaned, len(run.items), findings)
+    counts = dict(Counter(item.detection.type.value for item in run.items))
+    return SanitizedText(cleaned, len(run.items), findings, counts)

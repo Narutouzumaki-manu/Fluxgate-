@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -18,7 +19,7 @@ from guardrails.injection.scanner import ScanTarget, scan
 from guardrails.injection.scorer import risk_level
 from guardrails.oversize import is_oversize, oversize_finding, scan_budget, shrink_to_budget
 from guardrails.pii.vault import Vault
-from guardrails.sanitize import sanitize_request, source_for_role
+from guardrails.sanitize import sanitize_extra_text, sanitize_request, source_for_role
 from shared.contracts.enums import ContentSource, Decision, GuardrailStage, Severity
 from shared.contracts.guardrails import Finding, GuardrailPolicy, GuardrailResult
 from shared.contracts.openai_models import ChatCompletionRequest, ChatMessage
@@ -110,13 +111,22 @@ def analyze_inbound(
 
     vault = Vault()
     sanitized = sanitize_request(request, policy, vault)
+
+    query = options.semantic_query if options is not None else None
+    extra = sanitize_extra_text(query, policy, vault, location="semantic_query") if query else None
+
     injection = [
         *findings_from_hits(direct.hits, policy),
         *findings_from_hits(untrusted.hits, policy),
     ]
     if truncated:
         injection = [_without_span(f) for f in injection]
-    findings = [*sanitized.findings, *injection]
+
+    findings = [*sanitized.findings, *(extra.findings if extra else ()), *injection]
+    counts = Counter(sanitized.counts)
+    if extra is not None:
+        counts.update(extra.counts)
+
     outcome = decide(risk, findings, policy)
     if oversize:
         # A partial scan must never look cache-clean, so on_oversize=allow counts as warn.
@@ -125,6 +135,7 @@ def analyze_inbound(
             oversize_finding(total, policy.model_copy(update={"on_oversize": effective}))
         )
         outcome = _with_oversize(outcome, effective, total, policy)
+
     return GuardrailResult(
         request_id=request_id,
         stage=GuardrailStage.INBOUND,
@@ -133,8 +144,11 @@ def analyze_inbound(
         risk_level=risk_level(risk),
         findings=findings,
         sanitized_request=None if outcome.decision is Decision.BLOCK else sanitized.request,
-        redaction_count=sanitized.redaction_count,
-        redacted_types=sanitized.counts,
+        redaction_count=sanitized.redaction_count + (extra.redaction_count if extra else 0),
+        redacted_types=dict(counts),
+        sanitized_semantic_query=(
+            None if extra is None or outcome.decision is Decision.BLOCK else extra.text
+        ),
         policy_name=policy.name,
         policy_version=policy.version,
         reason=outcome.reason,
