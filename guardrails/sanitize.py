@@ -200,3 +200,24 @@ def sanitize_request(
     messages = [run.message(i, m) for i, m in enumerate(work.messages)]
     clean = work.model_copy(update={"messages": messages, "fluxgate": None})
     return SanitizedRequest(clean, tuple(run.items), tuple(run.findings))
+
+
+@dataclass(frozen=True)
+class SanitizedText:
+    text: str
+    redaction_count: int
+    findings: tuple[Finding, ...]  # masks only; span None; message_index None
+
+
+def sanitize_extra_text(
+    text: str, policy: GuardrailPolicy, vault: Vault, *, location: str
+) -> SanitizedText:
+    """Sanitize one text that is not a message (e.g. fluxgate.semantic_query).
+
+    Uses the same rules and the same vault as sanitize_request. Offsets inside this one
+    string locate nothing in the request, so the findings carry `location`, not a span.
+    """
+    run = _Run(policy, vault)
+    cleaned = run.text(text, 0, location)
+    findings = tuple(f.model_copy(update={"message_index": None}) for f in run.findings)
+    return SanitizedText(cleaned, len(run.items), findings)
