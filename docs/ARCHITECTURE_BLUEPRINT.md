@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | **DRAFT v1.0 — pending approval by both developers** |
-| Contract version | `1.0.0` (see §11) |
+| Contract version | `1.2.0` (see §11) |
 | Owners | Member 1 (Dev A) — `guardrails/`, `cache/`, `integration/`; Member 2 (Dev B) — `gateway/`, `router/`, `dashboard/`; `shared/` is jointly owned |
 | Audience | Both developers. This is the source of truth for structure, interfaces and latency budgets |
 
@@ -644,7 +644,7 @@ class RequestContext(BaseModel):
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 from .enums import *
-from .openai_models import ChatCompletionRequest
+from .openai_models import ChatCompletionRequest, ChatCompletionResponse
 
 
 class Finding(BaseModel):
@@ -706,6 +706,8 @@ class GuardrailResult(BaseModel):
     reason: str | None = None  # human-safe summary for error body / UI
     latency_ms: float = 0.0
     vault: Any = Field(default=None, exclude=True)  # RedactionVault; RAM-only, never serialized
+    # The sanitized fluxgate.semantic_query the L2 cache embeds (contract 1.2.0).
+    sanitized_semantic_query: str | None = None
 
     @property
     def cache_clean(self) -> bool:
@@ -719,6 +721,12 @@ class ResponseScanResult(BaseModel):
     redaction_count: int = 0
     sanitized_text: str | None = None
     latency_ms: float = 0.0
+    # Contract 1.2.0. Both are full response bodies and are NEVER serialized (exclude=True,
+    # like GuardrailResult.vault): client_response holds restored raw values.
+    # The scanned answer, placeholders NOT restored: the only version the cache may store.
+    scanned_response: ChatCompletionResponse | None = Field(default=None, exclude=True)
+    # The same answer with this request's placeholders restored, for the caller.
+    client_response: ChatCompletionResponse | None = Field(default=None, exclude=True)
 ```
 
 ### 10.5 Cache — `shared/contracts/cache.py`
