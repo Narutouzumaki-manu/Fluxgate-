@@ -13,7 +13,7 @@ from .enums import (
     RedactionAction,
     Severity,
 )
-from .openai_models import ChatCompletionRequest
+from .openai_models import ChatCompletionRequest, ChatCompletionResponse
 
 
 class Finding(FGModel):
@@ -73,6 +73,8 @@ class GuardrailResult(FGModel):
     latency_ms: float = 0.0
     # RedactionVault (RAM-only, request-scoped). Never serialized, never persisted.
     vault: Any = Field(default=None, exclude=True)
+    # The sanitized fluxgate.semantic_query the L2 cache embeds (contract 1.2.0).
+    sanitized_semantic_query: str | None = None
 
     @property
     def cache_clean(self) -> bool:
@@ -86,3 +88,9 @@ class ResponseScanResult(FGModel):
     redaction_count: int = 0
     sanitized_text: str | None = None
     latency_ms: float = 0.0
+    # Contract 1.2.0. Both are full response bodies and are NEVER serialized (exclude=True,
+    # like GuardrailResult.vault): client_response holds restored raw values.
+    # The scanned answer, placeholders NOT restored: the only version the cache may store.
+    scanned_response: ChatCompletionResponse | None = Field(default=None, exclude=True)
+    # The same answer with this request's placeholders restored, for the caller.
+    client_response: ChatCompletionResponse | None = Field(default=None, exclude=True)

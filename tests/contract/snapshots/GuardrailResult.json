@@ -660,6 +660,18 @@
       ],
       "default": null
     },
+    "sanitized_semantic_query": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sanitized Semantic Query"
+    },
     "stage": {
       "$ref": "#/$defs/GuardrailStage",
       "default": "inbound"

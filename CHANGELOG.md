@@ -51,6 +51,7 @@ Every contract change must reference the PR labelled `contract-change` and the
 
 ### Contracts
 - 1.1.0: add `shared/contracts/protocols.py` (GuardrailEngine, CacheEngine, Router, StreamRedactor, RedactionVault, TelemetrySink, Embedder) as specified in Blueprint §10.8. Additive only; no existing model changed.
+- 1.2.0: add `GuardrailResult.sanitized_semantic_query`, and `ResponseScanResult.scanned_response` and `client_response` (both excluded from serialization). Additive only; all new fields are optional and default to `None`.
 ---
 
 ## [0.1.0.dev0] — 2026-11-22 (Phase 1a — Planning and Docs)
