@@ -9,16 +9,18 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 
-from guardrails.decision import decide
+from guardrails.decision import DecisionResult, decide
 from guardrails.injection.context_scanner import ContextItem, scan_context
 from guardrails.injection.report import findings_from_hits
 from guardrails.injection.scanner import ScanTarget, scan
 from guardrails.injection.scorer import risk_level
+from guardrails.oversize import is_oversize, oversize_finding, scan_budget, shrink_to_budget
 from guardrails.pii.vault import Vault
 from guardrails.sanitize import sanitize_request, source_for_role
 from shared.contracts.enums import ContentSource, Decision, GuardrailStage, Severity
-from shared.contracts.guardrails import GuardrailPolicy, GuardrailResult
+from shared.contracts.guardrails import Finding, GuardrailPolicy, GuardrailResult
 from shared.contracts.openai_models import ChatCompletionRequest, ChatMessage
 
 _OPERATOR_ROLES = frozenset({"system", "developer"})
@@ -33,6 +35,46 @@ def _texts(message: ChatMessage) -> Iterator[str]:
             text = part.get("text")
             if isinstance(text, str):
                 yield text
+
+
+_RANK = {Decision.ALLOW: 0, Decision.WARN: 1, Decision.BLOCK: 2}
+
+
+def _shrink_inputs(
+    targets: list[ScanTarget], items: list[ContextItem], budget: int
+) -> tuple[list[ScanTarget], list[ContextItem], bool]:
+    """Cut the texts the injection scan reads to `budget`. The last value says if any was cut."""
+    texts = [t.text for t in targets] + [i.text for i in items]
+    cut = shrink_to_budget(texts, budget)
+    n = len(targets)
+    new_targets = [replace(t, text=s) for t, s in zip(targets, cut[:n], strict=True)]
+    new_items = [replace(i, text=s) for i, s in zip(items, cut[n:], strict=True)]
+    return new_targets, new_items, cut != texts
+
+
+def _without_span(finding: Finding) -> Finding:
+    """Spans of a cut text point into the shrunk text, so they are dropped."""
+    return finding.model_copy(update={"span": None, "meta": {**finding.meta, "truncated": "1"}})
+
+
+def _with_oversize(
+    base: DecisionResult, effective: Decision, total: int, policy: GuardrailPolicy
+) -> DecisionResult:
+    """The oversize outcome applies only when it is stricter than the normal decision."""
+    if _RANK[effective] <= _RANK[base.decision]:
+        return base
+    limit = policy.max_inspect_chars
+    if effective is Decision.BLOCK:
+        reason = (
+            f"request has {total} characters, over the {limit} limit; "
+            f"policy {policy.name} blocks oversize requests"
+        )
+    else:
+        reason = (
+            f"request has {total} characters, over the {limit} limit of policy {policy.name}; "
+            "injection scan covered only part of it"
+        )
+    return DecisionResult(effective, reason)
 
 
 def analyze_inbound(
@@ -55,18 +97,34 @@ def analyze_inbound(
         for chunk in options.retrieved_context:
             items.append(ContextItem(chunk.text, ContentSource.RETRIEVED_CONTEXT, chunk.chunk_id))
 
+    # Oversize: the injection scan reads a shrunk view; redaction below still sees everything.
+    total = request_chars(request)
+    oversize = is_oversize(total, policy)
+    truncated = False
+    if oversize:
+        targets, items, truncated = _shrink_inputs(targets, items, scan_budget(policy))
+
     direct = scan(targets)
     untrusted = scan_context(items)
     risk = min(1.0, max(0.0, 1.0 - (1.0 - direct.risk) * (1.0 - untrusted.risk)))
 
     vault = Vault()
     sanitized = sanitize_request(request, policy, vault)
-    findings = [
-        *sanitized.findings,
+    injection = [
         *findings_from_hits(direct.hits, policy),
         *findings_from_hits(untrusted.hits, policy),
     ]
+    if truncated:
+        injection = [_without_span(f) for f in injection]
+    findings = [*sanitized.findings, *injection]
     outcome = decide(risk, findings, policy)
+    if oversize:
+        # A partial scan must never look cache-clean, so on_oversize=allow counts as warn.
+        effective = Decision.BLOCK if policy.on_oversize is Decision.BLOCK else Decision.WARN
+        findings.append(
+            oversize_finding(total, policy.model_copy(update={"on_oversize": effective}))
+        )
+        outcome = _with_oversize(outcome, effective, total, policy)
     return GuardrailResult(
         request_id=request_id,
         stage=GuardrailStage.INBOUND,
