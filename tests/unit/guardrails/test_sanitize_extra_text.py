@@ -115,3 +115,10 @@ def test_findings_never_contain_raw_values() -> None:
     for raw in (EMAIL, CARD, key, "alice"):
         assert raw not in blob
     assert len(result.findings) == result.redaction_count
+
+
+def test_counts_per_type_follow_the_hidden_values() -> None:
+    result = _extra(f"{EMAIL} and {CARD}")
+    assert result.counts == {"pii_email": 1, "pii_card": 1}
+    assert _extra("nothing here").counts == {}
+    assert _extra(f"Mail {EMAIL}", _policy(A.WARN)).counts == {}  # visible values are not counted
