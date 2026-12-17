@@ -9,8 +9,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from cache.canonicalize import canonical_form, canonical_request_bytes
-from shared.contracts.openai_models import ChatCompletionRequest
+from cache.canonicalize import canonical_form, canonical_request_bytes, plain_text
+from shared.contracts.openai_models import ChatCompletionRequest, ChatMessage
 
 USER = {"role": "user", "content": "hi"}
 
@@ -205,3 +205,16 @@ def test_the_form_is_a_plain_copy_that_can_be_changed_without_side_effects() -> 
     form["tools"].append("changed")
     assert canonical_form(request)["tools"] == [{"type": "function"}]
     assert copy.deepcopy(canonical_form(request)) == canonical_form(request)
+
+
+def test_plain_text_returns_text_only_for_plain_content() -> None:
+    def message(content: Any) -> ChatMessage:
+        return ChatMessage.model_validate({"role": "user", "content": content})
+
+    assert plain_text(message("hi \n")) == "hi"
+    assert (
+        plain_text(message([{"type": "text", "text": "h"}, {"type": "text", "text": "i"}])) == "hi"
+    )
+    assert plain_text(message([{"type": "image_url", "image_url": {"url": "u"}}])) is None
+    assert plain_text(message([])) is None
+    assert plain_text(ChatMessage(role="assistant", content=None)) is None

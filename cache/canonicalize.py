@@ -71,6 +71,12 @@ def _message_form(message: ChatMessage) -> dict[str, Any]:
     return form
 
 
+def plain_text(message: ChatMessage) -> str | None:
+    """The message text if the content is a string or only plain text parts, else None."""
+    content = _content_form(message.content)
+    return content if isinstance(content, str) else None
+
+
 def canonical_form(request: ChatCompletionRequest) -> dict[str, Any]:
     """The request reduced to what can change the answer. Not yet serialized."""
     data = {
