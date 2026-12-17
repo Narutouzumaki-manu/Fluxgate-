@@ -99,6 +99,7 @@ def finding_from_detection(
     source: ContentSource = ContentSource.RESPONSE,
     message_index: int | None = None,
     meta: dict[str, str] | None = None,
+    action: RedactionAction = RedactionAction.REDACT,
 ) -> Finding:
     """The contract Finding for a redacted detection. `value` is used only to build the mask."""
     notes = dict(meta or {})
@@ -113,6 +114,6 @@ def finding_from_detection(
         message_index=message_index,
         span=(d.start, d.end),
         masked_preview=None if value is None else masked_preview(d.type, value),
-        action=RedactionAction.REDACT,
+        action=action,
         meta=notes,
     )

@@ -1,21 +1,23 @@
-"""Guardrail engine (M1-0 skeleton).
+"""Guardrail engine: inbound analysis, response scan and stream redaction (M1-8).
 
-WARNING: this skeleton has NO detectors. It allows everything. It exists to fix the
-public shape (build_guardrail_engine + the GuardrailEngine protocol) so the real
-detectors (M1-1 to M1-8) can be added without changing how callers use it.
+Detection is a risk assessment, not a guarantee. Known limits (see the handoff notes):
+a stream cannot block; the response scan runs on the event loop.
 """
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
 
+from guardrails.inbound import run_inbound
+from guardrails.pii.vault import Vault
 from guardrails.policy import load_policy
+from guardrails.response_scan import response_decision, scan_response_body
+from guardrails.stream.policy import stream_redactor_for
+from guardrails.stream.sliding_window import SlidingWindowRedactor
 from shared.config import Settings
 from shared.contracts.context import RequestContext
-from shared.contracts.enums import Decision, GuardrailStage, Severity
+from shared.contracts.enums import Decision
 from shared.contracts.guardrails import (
-    Finding,
     GuardrailPolicy,
     GuardrailResult,
     ResponseScanResult,
@@ -25,30 +27,19 @@ from shared.contracts.protocols import GuardrailEngine
 from shared.errors import ConfigError
 
 
-@dataclass
-class _Flush:
-    text: str = ""
-    findings: list[Finding] = field(default_factory=list)
-
-
-class _PassthroughStreamRedactor:
-    """Placeholder: returns every chunk unchanged. Replaced by the real one in M1-5."""
-
-    @property
-    def findings(self) -> list[Finding]:
-        return []
-
-    def feed(self, delta_text: str) -> str:
-        return delta_text
-
-    def flush(self) -> _Flush:
-        return _Flush()
-
-
-class SkeletonGuardrailEngine:
-    def __init__(self, policies: dict[str, GuardrailPolicy], default_name: str) -> None:
+class PolicyGuardrailEngine:
+    def __init__(
+        self,
+        policies: dict[str, GuardrailPolicy],
+        default_name: str,
+        *,
+        timeout_ms: int,
+        offload_chars: int,
+    ) -> None:
         self._policies = policies
         self._default_name = default_name
+        self._timeout_ms = timeout_ms
+        self._offload_chars = offload_chars
 
     @property
     def policy_version(self) -> str:
@@ -64,26 +55,20 @@ class SkeletonGuardrailEngine:
     async def inspect_inbound(
         self, ctx: RequestContext, request: ChatCompletionRequest
     ) -> GuardrailResult:
-        start = time.perf_counter()
+        # Resolved outside run_inbound: a bad policy name is a config error, not a scan failure.
         policy = self._policy_for(ctx)
-        # The provider must never see the 'fluxgate' extension field. Copy, don't mutate.
-        sanitized = request.model_copy(update={"fluxgate": None}, deep=True)
-        return GuardrailResult(
-            request_id=ctx.request_id,
-            stage=GuardrailStage.INBOUND,
-            decision=Decision.ALLOW,
-            risk_score=0.0,
-            risk_level=Severity.INFO,
-            sanitized_request=sanitized,
-            policy_name=policy.name,
-            policy_version=policy.version,
-            latency_ms=(time.perf_counter() - start) * 1000,
+        return await run_inbound(
+            request,
+            policy,
+            ctx.request_id,
+            timeout_ms=self._timeout_ms,
+            offload_chars=self._offload_chars,
         )
 
     def new_stream_redactor(
         self, ctx: RequestContext, inbound: GuardrailResult
-    ) -> _PassthroughStreamRedactor:
-        return _PassthroughStreamRedactor()
+    ) -> SlidingWindowRedactor:
+        return stream_redactor_for(self._policy_for(ctx), inbound.vault)
 
     async def scan_response(
         self,
@@ -91,7 +76,33 @@ class SkeletonGuardrailEngine:
         response: ChatCompletionResponse,
         inbound: GuardrailResult,
     ) -> ResponseScanResult:
-        return ResponseScanResult(decision=Decision.ALLOW)
+        policy = self._policy_for(ctx)
+        started = time.perf_counter()
+        try:
+            vault = inbound.vault if isinstance(inbound.vault, Vault) else Vault()
+            scanned = scan_response_body(response, policy, vault)
+        except Exception:
+            # Fail closed, following the policy. The reason would only name the cause,
+            # and the contract has no field for it yet.
+            return ResponseScanResult(
+                decision=policy.on_internal_error,
+                latency_ms=(time.perf_counter() - started) * 1000,
+            )
+        text = None
+        if scanned.scanned.choices:
+            content = scanned.scanned.choices[0].message.content
+            text = content if isinstance(content, str) else None
+        decision = response_decision(policy, scanned.findings)
+        blocked = decision is Decision.BLOCK
+        return ResponseScanResult(
+            decision=decision,
+            findings=list(scanned.findings),
+            redaction_count=scanned.redaction_count,
+            sanitized_text=None if blocked else text,
+            scanned_response=None if blocked else scanned.scanned,
+            client_response=None if blocked else scanned.client,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
 
 
 def build_guardrail_engine(settings: Settings) -> GuardrailEngine:
@@ -103,4 +114,9 @@ def build_guardrail_engine(settings: Settings) -> GuardrailEngine:
         raise ConfigError(
             f"Default policy {settings.policy!r} not found in {settings.policies_dir}"
         )
-    return SkeletonGuardrailEngine(policies, settings.policy)
+    return PolicyGuardrailEngine(
+        policies,
+        settings.policy,
+        timeout_ms=settings.guardrail_timeout_ms,
+        offload_chars=settings.offload_chars,
+    )

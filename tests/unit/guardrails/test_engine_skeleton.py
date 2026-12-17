@@ -81,13 +81,13 @@ async def test_unknown_tenant_policy_is_an_error() -> None:
         await engine.inspect_inbound(make_ctx("nope"), make_request())
 
 
-async def test_stream_redactor_is_passthrough_for_now() -> None:
+async def test_stream_redactor_holds_text_back_and_releases_it_on_flush() -> None:
     engine = build_guardrail_engine(make_settings())
     inbound = await engine.inspect_inbound(make_ctx(), make_request())
     redactor = engine.new_stream_redactor(make_ctx(), inbound)
-    assert redactor.feed("hello") == "hello"
+    assert redactor.feed("hello") == ""  # held back (window), not passed through
     flush = redactor.flush()
-    assert flush.text == ""
+    assert flush.text == "hello"
     assert flush.findings == []
     assert redactor.findings == []
 
@@ -110,3 +110,12 @@ def test_build_fails_fast_on_a_broken_policy_file(tmp_path: Path) -> None:
     (tmp_path / "bad.yaml").write_text("name: [unclosed", encoding="utf-8")
     with pytest.raises(ConfigError, match="not valid YAML"):
         build_guardrail_engine(make_settings(tmp_path))
+
+
+async def test_scan_response_allows_a_clean_empty_response() -> None:
+    engine = build_guardrail_engine(make_settings())
+    inbound = await engine.inspect_inbound(make_ctx(), make_request())
+    response = ChatCompletionResponse(id="x", created=1, model="m", choices=[])
+    result = await engine.scan_response(make_ctx(), response, inbound)
+    assert result.decision == Decision.ALLOW
+    assert result.sanitized_text is None
