@@ -6,6 +6,7 @@ informational (one machine, one run) and runs only with `-m perf`.
 
 from __future__ import annotations
 
+import asyncio
 import statistics
 import time
 from dataclasses import dataclass
@@ -114,4 +115,25 @@ def test_inbound_cost_by_size(capsys: pytest.CaptureFixture[str]) -> None:
         )
     with capsys.disabled():
         print("\nanalyze_inbound cost (default policy, plain prose, 5 runs, one machine):")
+        print("\n".join(lines))
+
+
+@pytest.mark.perf
+async def test_engine_deadline_by_size(
+    engine: GuardrailEngine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await engine.inspect_inbound(_ctx("default"), _request("warm up"))
+    lines = []
+    for chars in (20_000, 40_000, 60_000, 80_000, 150_000):
+        text = (SENTENCE * (chars // len(SENTENCE) + 1))[:chars]
+        started = time.perf_counter()
+        result = await engine.inspect_inbound(_ctx("default"), _request(text))
+        wall = (time.perf_counter() - started) * 1000
+        lines.append(
+            f"{chars:>8} chars: {wall:7.1f} ms, decision {result.decision.value}, "
+            f"degraded {result.degraded}"
+        )
+        await asyncio.sleep(1.5)  # let an abandoned scan thread finish
+    with capsys.disabled():
+        print("\ninspect_inbound with the 250 ms deadline (default policy, one run each):")
         print("\n".join(lines))
