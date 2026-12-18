@@ -220,3 +220,15 @@ async def test_count_and_delete(db: aiosqlite.Connection) -> None:
     assert await store.delete("t1", "1" * 64) is True
     assert await store.delete("t1", "1" * 64) is False
     assert await store.count("t1") == 1
+
+
+async def test_a_row_that_vanishes_right_after_the_insert_is_reported(
+    db: aiosqlite.Connection,
+) -> None:
+    await db.execute(
+        "CREATE TRIGGER vanish AFTER INSERT ON cache_entries "
+        "BEGIN DELETE FROM cache_entries WHERE id = NEW.id; END"
+    )
+    await db.commit()
+    with pytest.raises(RuntimeError, match="missing after insert"):
+        await CacheStore(db).put(_new())
