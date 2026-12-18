@@ -119,3 +119,40 @@ def test_with_a_small_cap_the_stream_never_shows_more_than_the_one_shot(
     expected = whole(text)
     for value in (NEW_EMAIL, CARD, KEY_VALUE):
         assert value not in out or value in expected
+
+
+def _straddle_text(blocks: int) -> str:
+    """A long unbroken run, then values glued to it.
+
+    When the run passes the hold-back cap, the overflow fail-safe hides it. A value that
+    STARTS inside the run and continues after it (a card with spaces, an email glued to the
+    card) used to leak its tail, because only detections starting after the cut were hidden.
+    """
+    return f"{FILL} {'A1b2' * blocks}{NEW_EMAIL}{CARD}{NEW_EMAIL} {FILL}"
+
+
+@pytest.mark.parametrize("size", [1, 3, 17, 80, 10_000])
+def test_a_value_that_straddles_the_overflow_boundary_is_hidden_with_a_small_cap(
+    size: int,
+) -> None:
+    text = _straddle_text(100)  # a 400-character run, over the cap of 300
+    out = run(chop(text, [size]), cap=300)
+    expected = whole(text)
+    for value in (NEW_EMAIL, CARD):
+        assert value not in out or value in expected
+    assert "1111 1111" not in out  # no part of the card is left visible
+
+
+def test_a_value_that_straddles_the_overflow_boundary_is_hidden_at_the_default_cap() -> None:
+    from guardrails.pii.vault import Vault
+    from guardrails.stream.sliding_window import MAX_HOLD, SlidingWindowRedactor
+
+    text = _straddle_text(MAX_HOLD // 4 + 50)  # a run longer than the default cap
+    tail_start = text.index(NEW_EMAIL)
+    pieces = [text[i : i + 500] for i in range(0, tail_start, 500)] + list(text[tail_start:])
+    redactor = SlidingWindowRedactor(Vault(), max_hold=MAX_HOLD)
+    out = "".join(redactor.feed(piece) for piece in pieces) + redactor.flush().text
+    expected = whole(text)
+    for value in (NEW_EMAIL, CARD):
+        assert value not in out or value in expected
+    assert "1111 1111" not in out
