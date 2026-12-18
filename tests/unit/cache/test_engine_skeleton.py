@@ -22,12 +22,12 @@ from shared.contracts.openai_models import (
     ChatMessage,
 )
 from shared.contracts.protocols import CacheEngine
-from shared.db.connection import open_db
+from tests.unit.cache.db_helpers import open_migrated_db
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[aiosqlite.Connection]:
-    conn = await open_db(tmp_path / "cache-test.db")
+    conn = await open_migrated_db(tmp_path / "cache-test.db")
     try:
         yield conn
     finally:
@@ -66,8 +66,16 @@ def test_engine_satisfies_the_protocol(db: aiosqlite.Connection) -> None:
     assert isinstance(make_engine(db), CacheEngine)
 
 
-async def test_exact_lookup_bypasses(db: aiosqlite.Connection) -> None:
+async def test_exact_lookup_misses_on_an_empty_cache(db: aiosqlite.Connection) -> None:
     result = await make_engine(db).lookup_exact(make_ctx(), make_request(), "0" * 16)
+    assert result.outcome == CacheOutcome.MISS
+    assert result.hit is False
+    assert result.response is None
+
+
+async def test_exact_lookup_bypasses_when_the_cache_is_disabled(db: aiosqlite.Connection) -> None:
+    engine = build_cache_engine(Settings(_env_file=None, cache_enabled=False), db)
+    result = await engine.lookup_exact(make_ctx(), make_request(), "0" * 16)
     assert result.outcome == CacheOutcome.BYPASS
     assert result.bypass_reason == CacheBypassReason.CACHE_DISABLED
     assert result.hit is False
