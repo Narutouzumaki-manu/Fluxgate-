@@ -136,10 +136,12 @@ class SlidingWindowRedactor:
         return text
 
     def _emit(self, pending: str, cut: int, base: int, located: list[Detection]) -> str:
+        # After an overflow, a detection can start in already-consumed context and end in the
+        # pending text. Its tail must still be hidden: clamp the start to this text.
         inside = [
-            replace(d, start=d.start - base, end=d.end - base)
+            replace(d, start=max(d.start, base) - base, end=d.end - base)
             for d in located
-            if d.start >= base and d.end <= base + cut
+            if d.end > base and d.end <= base + cut
         ]
         hidden = redact_spans(pending[:cut], inside, self._vault)
         for d in hidden.redacted:
