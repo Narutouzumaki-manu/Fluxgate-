@@ -218,3 +218,7 @@ def test_plain_text_returns_text_only_for_plain_content() -> None:
     assert plain_text(message([{"type": "image_url", "image_url": {"url": "u"}}])) is None
     assert plain_text(message([])) is None
     assert plain_text(ChatMessage(role="assistant", content=None)) is None
+
+
+def test_a_null_extra_message_field_is_the_same_as_an_omitted_one() -> None:
+    assert _bytes([{"role": "user", "content": "hi", "x_flag": None}]) == _bytes()
