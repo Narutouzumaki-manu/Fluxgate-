@@ -89,7 +89,7 @@ class Env:
         )
 
 
-@pytest_asyncio.fixture  # type: ignore[misc]
+@pytest_asyncio.fixture  # type: ignore[misc, unused-ignore]
 async def env(tmp_path: Path) -> AsyncIterator[Env]:
     conn = await open_migrated_db(tmp_path / "eng.db")
     fake = FakeEmbedder()
