@@ -44,6 +44,10 @@ class FakeEmbedder:
         self._overrides = dict(overrides or {})
         self.calls: list[str] = []
 
+    def pin(self, text: str, vector: Vector) -> None:
+        """Make `text` embed to exactly `vector` from now on."""
+        self._overrides[text] = vector
+
     async def embed(self, text: str) -> Vector:
         self.calls.append(text)
         if text in self._overrides:
