@@ -89,11 +89,7 @@ CASES: list[tuple[str, Callable[[], CacheStoreRequest], list[B]]] = [
     ("degraded", lambda: make_store(inbound_kw={"degraded": True}), [B.GUARDRAIL_NOT_CLEAN]),
     ("risky", lambda: make_store(inbound_kw={"risk_score": 0.31}), [B.RISK_ABOVE_THRESHOLD]),
     ("tools", lambda: make_store(request_kw={"tools": [{"type": "function"}]}), [B.TOOLS_PRESENT]),
-    (
-        "tool-call",
-        lambda: make_store(response=with_tool_call()),
-        [B.TOOLS_PRESENT, B.NON_STOP_FINISH][:1],
-    ),
+    ("tool-call", lambda: make_store(response=with_tool_call()), [B.TOOLS_PRESENT]),
     ("n=2", lambda: make_store(request_kw={"n": 2}), [B.N_GREATER_THAN_ONE]),
     ("two-choices", lambda: make_store(response=two_choices()), [B.N_GREATER_THAN_ONE]),
     ("hot", lambda: make_store(request_kw={"temperature": 1.5}), [B.HIGH_TEMPERATURE]),

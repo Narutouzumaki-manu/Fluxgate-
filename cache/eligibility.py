@@ -21,9 +21,7 @@ def store_ineligible_reasons(
     """Every reason this response must not be stored; an empty list means it may be."""
     reasons: list[CacheBypassReason] = []
 
-    def add(reason: CacheBypassReason) -> None:
-        if reason not in reasons:
-            reasons.append(reason)
+    add = reasons.append
 
     inbound, request, response = req.guardrail_inbound, req.sanitized_request, req.response
     choices = response.choices
