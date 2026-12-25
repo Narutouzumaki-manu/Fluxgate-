@@ -5,6 +5,7 @@ from __future__ import annotations
 import orjson
 
 from cache.l2_semantic import _has_tools, _is_multimodal, l2_bypass_reason
+from cache.poisoning import response_is_poisoned
 from shared.contracts.cache import CacheStoreRequest
 from shared.contracts.enums import CacheBypassReason, Decision
 
@@ -43,7 +44,12 @@ def store_ineligible_reasons(
     if temperature > max_temperature:
         add(B.HIGH_TEMPERATURE)
     scan = req.response_scan
-    if scan.decision != Decision.ALLOW or scan.findings or scan.redaction_count > 0:
+    if (
+        scan.decision != Decision.ALLOW
+        or scan.findings
+        or scan.redaction_count > 0
+        or response_is_poisoned(response)
+    ):
         add(B.RESPONSE_NOT_CLEAN)
     if any(c.finish_reason != "stop" for c in choices):
         add(B.NON_STOP_FINISH)

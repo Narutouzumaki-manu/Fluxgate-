@@ -71,6 +71,10 @@ def two_choices() -> ChatCompletionResponse:
     return response
 
 
+def poisoned_response() -> ChatCompletionResponse:
+    return make_response("hi\u200bthere")
+
+
 def no_choices() -> ChatCompletionResponse:
     response = make_response()
     response.choices.clear()
@@ -82,6 +86,7 @@ def test_a_clean_complete_response_is_eligible() -> None:
 
 
 CASES: list[tuple[str, Callable[[], CacheStoreRequest], list[B]]] = [
+    ("poisoned", lambda: make_store(response=poisoned_response()), [B.RESPONSE_NOT_CLEAN]),
     ("incomplete", lambda: make_store(completed=False), [B.INCOMPLETE_RESPONSE]),
     ("no-choices", lambda: make_store(response=no_choices()), [B.INCOMPLETE_RESPONSE]),
     ("redacted", lambda: make_store(inbound_kw={"redaction_count": 2}), [B.PII_OR_SECRET_PRESENT]),
