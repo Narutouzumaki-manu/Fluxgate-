@@ -371,7 +371,20 @@ class TieredCacheEngine:
         model: str | None = None,
         all_entries: bool = False,
     ) -> int:
-        return 0  # next batch
+        """Remove entries by id, by model, or all of the tenant's. Returns how many went.
+        Errors propagate: an admin action must not fail silently."""
+        async with self._tenant_lock(tenant_id):
+            if all_entries:
+                ids = await self._store.entry_ids(tenant_id)
+            else:
+                ids = [] if entry_id is None else [entry_id]
+                if model is not None:
+                    ids.extend(await self._store.entry_ids(tenant_id, model))
+            removed = await self._purger.purge(tenant_id, list(dict.fromkeys(ids)))
+            if all_entries:
+                self.l1.forget_tenant(tenant_id)
+        self._count(tenant_id, "invalidated", removed)
+        return removed
 
     async def stats(self, tenant_id: str) -> dict[str, Any]:
         counts = self._counts.get(tenant_id, Counter())
@@ -392,6 +405,7 @@ class TieredCacheEngine:
             "store_refused": counts["store_refused"],
             "evictions": counts["evictions"],
             "expired": counts["expired"],
+            "invalidated": counts["invalidated"],
             "errors": counts["errors"],
             "integrity_failures": counts["integrity_failures"],
             "stats_error": stats_error,
