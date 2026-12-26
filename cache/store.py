@@ -283,3 +283,35 @@ class CacheStore:
             rows,
         )
         await self._conn.commit()
+
+    async def exact_keys(self, tenant_id: str, entry_ids: Sequence[str]) -> dict[str, str]:
+        """entry id -> exact_key for this tenant's entries."""
+        found: dict[str, str] = {}
+        for start in range(0, len(entry_ids), 500):
+            chunk = entry_ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            cursor = await self._conn.execute(
+                "SELECT id, exact_key FROM cache_entries "  # noqa: S608
+                f"WHERE tenant_id = ? AND id IN ({marks})",
+                (tenant_id, *chunk),
+            )
+            rows = await cursor.fetchall()
+            await cursor.close()
+            found.update({str(r[0]): str(r[1]) for r in rows})
+        return found
+
+    async def entry_ids(self, tenant_id: str, model: str | None = None) -> list[str]:
+        """All of a tenant's entry ids, or only those requested or served with `model`."""
+        params: tuple[str, ...]
+        if model is None:
+            sql, params = "SELECT id FROM cache_entries WHERE tenant_id = ?", (tenant_id,)
+        else:
+            sql = (
+                "SELECT id FROM cache_entries WHERE tenant_id = ? "
+                "AND (model_requested = ? OR model_served = ?)"
+            )
+            params = (tenant_id, model, model)
+        cursor = await self._conn.execute(sql, params)
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return [str(r[0]) for r in rows]

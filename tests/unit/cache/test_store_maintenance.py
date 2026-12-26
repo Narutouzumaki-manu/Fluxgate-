@@ -65,3 +65,23 @@ async def test_add_hits_l2_accumulates(env: Env) -> None:
     await store.add_hits_l2({"e1": (3, 777)})
     await store.add_hits_l2({"e1": (2, 900)})
     assert await fetch(conn, "SELECT hit_count_l2, last_hit_at FROM cache_entries") == [(5, 900)]
+
+
+async def test_exact_keys_are_scoped_to_the_tenant(env) -> None:  # type: ignore[no-untyped-def]
+    _, store = env
+    await put_entry(store, "e1", "t1")
+    await put_entry(store, "e2", "t2")
+    assert await store.exact_keys("t1", []) == {}
+    assert await store.exact_keys("t1", ["e1", "e2", "none"]) == {"e1": "key-t1-e1"}
+
+
+async def test_entry_ids_all_or_by_model(env) -> None:  # type: ignore[no-untyped-def]
+    _, store = env
+    await put_entry(store, "e1", "t1", model_requested="a")
+    await put_entry(store, "e2", "t1", model_served="a")
+    await put_entry(store, "e3", "t1", model_requested="b", model_served="b")
+    await put_entry(store, "e4", "t2", model_requested="a")
+    assert sorted(await store.entry_ids("t1", "a")) == ["e1", "e2"]
+    assert sorted(await store.entry_ids("t1")) == ["e1", "e2", "e3"]
+    assert await store.entry_ids("t1", "zzz") == []
+    assert await store.entry_ids("t2") == ["e4"]

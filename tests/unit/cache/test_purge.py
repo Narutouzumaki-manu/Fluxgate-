@@ -71,3 +71,14 @@ async def test_purge_of_nothing_or_of_another_tenants_ids_changes_nothing(env: E
     assert await env.purger.purge("t2", ["e1"]) == 0
     assert await fetch(env.conn, "SELECT id FROM cache_entries") == [("e1",)]
     assert await fetch(env.conn, "SELECT entry_id FROM cache_vectors") == [("e1",)]
+
+
+async def test_purge_reports_each_removed_exact_key_of_its_own_tenant(env: Env) -> None:
+    removed: list[tuple[str, str]] = []
+    purger = EntryPurger(
+        env.store, env.vectors, env.indexes, on_removed=lambda t, k: removed.append((t, k))
+    )
+    await put_entry(env.store, "e1", "t1")
+    await put_entry(env.store, "e2", "t2")
+    assert await purger.purge("t1", ["e1", "e2"]) == 1
+    assert removed == [("t1", "key-t1-e1")]

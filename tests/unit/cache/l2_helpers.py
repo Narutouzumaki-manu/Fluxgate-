@@ -52,6 +52,8 @@ def new_entry(
     expires_at: int = FAR,
     created_at: int = 0,
     completion_tokens: int = 5,
+    model_requested: str = "m",
+    model_served: str = "m",
 ) -> NewEntry:
     return NewEntry(
         entry_id=entry_id,
@@ -59,8 +61,8 @@ def new_entry(
         exact_key=exact_key or f"key-{tenant_id}-{entry_id}",
         compat_hash=compat_hash,
         policy_version="pv",
-        model_requested="m",
-        model_served="m",
+        model_requested=model_requested,
+        model_served=model_served,
         response=make_response(completion_tokens=completion_tokens),
         created_at=created_at,
         expires_at=expires_at,

@@ -76,7 +76,9 @@ class TieredCacheEngine:
         self._embedder = embedder
         self._indexes = FaissIndexes()
         self._vectors = VectorStore(db, self._indexes, model_name=embedder.model_name)
-        self._purger = EntryPurger(self._store, self._vectors, self._indexes)
+        self._purger = EntryPurger(
+            self._store, self._vectors, self._indexes, on_removed=self.l1.forget
+        )
         self.l2 = L2Lookup(
             embedder,
             self._indexes,
