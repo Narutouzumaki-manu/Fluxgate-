@@ -357,7 +357,7 @@ async def test_hit_counters_are_only_persisted_when_flushed(
     assert row[0] == 1
 
 
-async def test_invalidate_does_nothing_until_the_next_step(db: aiosqlite.Connection) -> None:
+async def test_invalidate_all_on_an_empty_cache_removes_nothing(db: aiosqlite.Connection) -> None:
     engine = _engine(db, Clock())
     assert await engine.invalidate("t1", all_entries=True) == 0
 
