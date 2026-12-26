@@ -17,16 +17,15 @@ from cache.keys import make_exact_key
 from cache.l1 import L1Cache
 from cache.store import NewEntry
 from shared.config import Settings
-from shared.contracts.cache import CacheKeys, CacheStoreRequest
+from shared.contracts.cache import CacheKeys
 from shared.contracts.context import RequestContext, TenantContext
 from shared.contracts.enums import (
     CacheBypassReason,
     CacheOutcome,
     Decision,
-    ProviderName,
     Severity,
 )
-from shared.contracts.guardrails import GuardrailResult, ResponseScanResult
+from shared.contracts.guardrails import GuardrailResult
 from shared.contracts.openai_models import (
     ChatCompletionChoice,
     ChatCompletionRequest,
@@ -325,6 +324,11 @@ async def test_stats_report_entries_and_counters(db: aiosqlite.Connection) -> No
         "l2_misses": 0,
         "bypasses": 1,
         "l2_bypasses": 0,
+        "stores": 0,
+        "store_refused": 0,
+        "evictions": 0,
+        "expired": 0,
+        "invalidated": 0,
         "errors": 0,
         "integrity_failures": 0,
         "stats_error": False,
@@ -353,32 +357,9 @@ async def test_hit_counters_are_only_persisted_when_flushed(
     assert row[0] == 1
 
 
-async def test_pinned_until_later_packages_l2_store_and_invalidate_do_nothing(
-    db: aiosqlite.Connection,
-) -> None:
+async def test_invalidate_all_on_an_empty_cache_removes_nothing(db: aiosqlite.Connection) -> None:
     engine = _engine(db, Clock())
-    request = _request()
-    semantic = await engine.lookup_semantic(
-        _ctx(), request, _inbound(request), CacheKeys(exact_key="a" * 64)
-    )
-    assert semantic.outcome is CacheOutcome.BYPASS
-    store_request = CacheStoreRequest(
-        tenant_id="t1",
-        keys=CacheKeys(exact_key="a" * 64),
-        sanitized_request=request,
-        response=_response(),
-        guardrail_inbound=_inbound(request),
-        response_scan=ResponseScanResult(decision=Decision.ALLOW),
-        provider=ProviderName.GROQ,
-        model_served="m",
-    )
-    decision = await engine.maybe_store(store_request)
-
-    assert decision.stored is False
-    assert decision.ineligible_reasons == [CacheBypassReason.CACHE_DISABLED]
-    await engine.l1.store(_entry(request))
     assert await engine.invalidate("t1", all_entries=True) == 0
-    assert (await engine.stats("t1"))["entries"] == 1
 
 
 async def test_the_builder_returns_an_engine_that_satisfies_the_protocol(

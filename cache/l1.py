@@ -96,3 +96,11 @@ class L1Cache:
         batch, self._pending = self._pending, {}
         await self._store.add_hits_l1(batch)
         return sum(count for count, _ in batch.values())
+
+    def forget(self, tenant_id: str, exact_key: str) -> None:
+        """Drop the in-memory copy (the SQLite row is the caller's business)."""
+        self._memory.delete(tenant_id, exact_key)
+
+    def forget_tenant(self, tenant_id: str) -> int:
+        """Drop every in-memory copy of a tenant; returns how many."""
+        return self._memory.clear_tenant(tenant_id)

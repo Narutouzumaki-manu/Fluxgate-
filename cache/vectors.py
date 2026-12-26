@@ -181,3 +181,19 @@ class VectorStore:
                 completion_tokens=int(r[8]),
             )
         return out
+
+    async def vec_ids_for(self, tenant_id: str, entry_ids: Sequence[str]) -> dict[str, int]:
+        """entry id -> vec_id for this tenant's entries that have a vector."""
+        found: dict[str, int] = {}
+        for start in range(0, len(entry_ids), 500):
+            chunk = entry_ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            cursor = await self._conn.execute(
+                "SELECT entry_id, vec_id FROM cache_vectors "  # noqa: S608
+                f"WHERE tenant_id = ? AND entry_id IN ({marks})",
+                (tenant_id, *chunk),
+            )
+            rows = await cursor.fetchall()
+            await cursor.close()
+            found.update({str(r[0]): int(r[1]) for r in rows})
+        return found

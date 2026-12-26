@@ -89,7 +89,9 @@ async def test_semantic_lookup_bypasses(db: aiosqlite.Connection) -> None:
     assert result.hit is False
 
 
-async def test_store_is_refused_and_nothing_is_written(db: aiosqlite.Connection) -> None:
+async def test_store_without_choices_is_refused_and_nothing_is_written(
+    db: aiosqlite.Connection,
+) -> None:
     req = CacheStoreRequest(
         tenant_id="t1",
         keys=CacheKeys(exact_key="c" * 64),
@@ -103,7 +105,7 @@ async def test_store_is_refused_and_nothing_is_written(db: aiosqlite.Connection)
     decision = await make_engine(db).maybe_store(req)
     assert decision.stored is False
     assert decision.entry_id is None
-    assert decision.ineligible_reasons == [CacheBypassReason.CACHE_DISABLED]
+    assert decision.ineligible_reasons == [CacheBypassReason.INCOMPLETE_RESPONSE]
 
 
 async def test_invalidate_removes_nothing(db: aiosqlite.Connection) -> None:

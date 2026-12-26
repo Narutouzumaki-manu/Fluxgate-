@@ -17,7 +17,6 @@ from shared.config import Settings
 from shared.contracts.cache import CacheKeys, CacheStoreRequest
 from shared.contracts.enums import CacheOutcome, Decision, ProviderName
 from shared.contracts.protocols import CacheEngine, GuardrailEngine
-from shared.db.connection import open_db
 from tests.contract.test_protocol_conformance import (
     make_ctx,
     make_fake_response,
@@ -26,6 +25,7 @@ from tests.contract.test_protocol_conformance import (
     make_response_scan_result,
 )
 from tests.fakes import FakeCacheEngine, FakeGuardrailEngine
+from tests.unit.cache.db_helpers import open_migrated_db
 
 POLICIES_DIR = Path(__file__).resolve().parents[2] / "config" / "policies"
 
@@ -44,7 +44,7 @@ async def cache_engine(
     if request.param == "fake":
         yield FakeCacheEngine()
         return
-    conn = await open_db(tmp_path / "conformance.db")
+    conn = await open_migrated_db(tmp_path / "conformance.db", tenants=("test-tenant",))
     try:
         yield build_cache_engine(Settings(_env_file=None), conn)
     finally:
