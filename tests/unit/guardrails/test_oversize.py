@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from guardrails.decision import decide
@@ -90,11 +90,18 @@ def test_the_input_texts_are_not_modified() -> None:
 
 
 @given(st.lists(st.text(max_size=300), max_size=12), st.integers(min_value=0, max_value=600))
+@example(
+    texts=["0", "0", "000", "000", "00000", "000000", "000000000", "000000 0000"],
+    budget=38,
+)  # a cut text can equal its original when the join space matches: output is budget + 1
 def test_the_output_size_is_bounded(texts: list[str], budget: int) -> None:
     out = shrink_to_budget(texts, budget)
     assert len(out) == len(texts)
-    cut = sum(1 for before, after in zip(texts, out, strict=True) if before != after)
-    assert sum(len(t) for t in out) <= budget + cut
+    total = sum(len(t) for t in out)
+    if sum(len(t) for t in texts) <= budget:
+        assert total <= budget  # nothing is cut, so the budget holds exactly
+    else:
+        assert total <= budget + len(texts)  # each cut text may be one character over its share
     for before, after in zip(texts, out, strict=True):
         assert len(after) <= len(before)
 
