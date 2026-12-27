@@ -8,6 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from guardrails.stream.sliding_window import WINDOW, SlidingWindowRedactor
+from tests.unit.guardrails.hypothesis_examples import examples
 from tests.unit.guardrails.test_stream_redactor import (
     CARD,
     CASES,
@@ -72,7 +73,7 @@ def test_a_split_placeholder_is_restored_exactly_once() -> None:
 _WORDS = st.sampled_from(["the", "model", "answers", "in", "plain", "words.", "\n"])
 
 
-@settings(deadline=None, max_examples=50)
+@settings(deadline=None, max_examples=examples(50))
 @given(words=st.lists(_WORDS, min_size=20, max_size=120), size=st.integers(1, 40))
 def test_plain_text_is_never_held_much_longer_than_the_window(words: list[str], size: int) -> None:
     text = " ".join(words)
@@ -107,7 +108,7 @@ _FRAGMENTS = st.sampled_from(
 )
 
 
-@settings(deadline=None, max_examples=300)
+@settings(deadline=None, max_examples=examples(300))
 @given(
     core=st.lists(_FRAGMENTS, min_size=1, max_size=14).map("".join),
     data=st.data(),

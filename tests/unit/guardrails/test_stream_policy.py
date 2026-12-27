@@ -14,6 +14,7 @@ from guardrails.stream.sliding_window import SlidingWindowRedactor
 from shared.contracts.enums import ContentSource, FindingType, RedactionAction
 from shared.contracts.guardrails import GuardrailPolicy
 from shared.contracts.openai_models import ChatCompletionChoice, ChatCompletionResponse, ChatMessage
+from tests.unit.guardrails.hypothesis_examples import examples
 
 A = RedactionAction
 EMAIL = "alice@example.com"
@@ -86,7 +87,7 @@ def test_the_stream_matches_the_non_stream_scan(text: str, size: int) -> None:
 
 
 @given(st.lists(st.integers(min_value=1, max_value=40), min_size=1, max_size=20))
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_any_chunking_matches_the_non_stream_scan(sizes: list[int]) -> None:
     text = TEXTS[3]
     vault = Vault()
