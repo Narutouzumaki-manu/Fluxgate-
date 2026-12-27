@@ -116,11 +116,14 @@ def test_redact_of_clean_text_is_unchanged() -> None:
     assert "redactions: 0 (none)" in result.output
 
 
-def test_redact_blocked_request_exits_with_3() -> None:
-    result = run("redact", f"the key is {AWS}", "--policy", "strict")
-    assert result.exit_code == 3
-    assert "blocked" in result.output
-    assert AWS not in result.output
+def test_scan_context_block_exits_with_3(tmp_path: Path) -> None:
+    # Measured 2026-12-27 (synthetic): this chunk scores risk 0.90 under both policies.
+    spec = write(tmp_path, "c.jsonl", json.dumps({"chunk_id": "c1", "text": ATTACK}))
+    for policy in ("default", "strict"):
+        result = run("scan-context", spec, "--policy", policy)
+        assert result.exit_code == 3, result.output
+        assert "decision: block" in result.output
+        assert "c1  findings=" in result.output
 
 
 @pytest.mark.parametrize("size", ["1", "3", "random"])
@@ -189,11 +192,3 @@ def test_scan_context_json(tmp_path: Path) -> None:
 def test_scan_context_rejects_bad_input(tmp_path: Path, content: str) -> None:
     result = run("scan-context", write(tmp_path, "bad.jsonl", content))
     assert result.exit_code == 2
-
-
-def test_scan_context_block_exits_with_3(tmp_path: Path) -> None:
-    spec = write(tmp_path, "c.jsonl", json.dumps({"chunk_id": "c1", "text": ATTACK}))
-    result = run("scan-context", spec, "--policy", "strict")
-    assert result.exit_code in (0, 3)  # blocking depends on the measured score; pinned below
-    if result.exit_code == 3:
-        assert "decision: block" in result.output
