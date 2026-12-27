@@ -64,6 +64,7 @@ app = typer.Typer(
 PASS, FAIL, RECORDED, MISSING = "PASS", "FAIL", "RECORDED", "MISSING"
 FAILING = frozenset({FAIL, MISSING})
 PYTEST_FILTER = "not perf and not live"
+ALLOWED_MARKERS = frozenset({PYTEST_FILTER, "perf"})
 POLICIES = ROOT / "config" / "policies"
 L2_SIZES = (1000, 10000, 50000)
 L2_HARD_LIMIT_MS = 40.0  # 2x the 20 ms budget: above this, Gate 2 is blocked
@@ -349,9 +350,14 @@ def run_command(
     cmd: Sequence[str], extra_env: dict[str, str] | None = None
 ) -> tuple[int, str, str, float]:
     # Accept only the fixed pytest invocation and repository-relative test paths.
-    prefix = (sys.executable, "-m", "pytest", "-q", "--tb=short", "-m", PYTEST_FILTER)
-    if len(cmd) <= len(prefix) or tuple(cmd[: len(prefix)]) != prefix:
+    head = (sys.executable, "-m", "pytest", "-q", "--tb=short", "-m")
+    if (
+        len(cmd) <= len(head) + 1
+        or tuple(cmd[: len(head)]) != head
+        or cmd[len(head)] not in ALLOWED_MARKERS
+    ):
         raise ValueError("run_command only permits the fixed pytest invocation")
+    prefix = tuple(cmd[: len(head) + 1])
     args = cmd[len(prefix) :]
     options: list[str] = []
     while args and args[0] in ("--hypothesis-show-statistics", "-s"):
@@ -360,7 +366,7 @@ def run_command(
     if len(options) != len(set(options)) or not args:
         raise ValueError("run_command requires valid pytest options and test paths")
     for arg in args:
-        path = Path(arg)
+        path = Path(arg.split("::", 1)[0])  # a node id is file::test; check only the file part
         if (
             path.is_absolute()
             or arg.startswith("-")
@@ -399,7 +405,8 @@ def run_pytest_check(spec: PytestCheck) -> CheckResult:
     if spec.show_output:
         cmd.append("-s")
     cmd.extend(spec.paths)
-    code, out, err, seconds = run_command(cmd)
+    extra = {"FLUXGATE_HYPOTHESIS_EXAMPLES": str(spec.min_examples)} if spec.min_examples else None
+    code, out, err, seconds = run_command(cmd, extra)
     result = CheckResult(
         spec.id,
         spec.description,
@@ -727,6 +734,15 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines).encode("ascii", errors="replace").decode("ascii") + "\n"
 
 
+def run_check(check_id: str, specs: dict[str, PytestCheck]) -> CheckResult:
+    """Run one check; a crash becomes a FAIL so the report is still written."""
+    description = V12_DESCRIPTION if check_id == "V12" else specs[check_id].description
+    try:
+        return run_v12() if check_id == "V12" else run_pytest_check(specs[check_id])
+    except Exception as exc:
+        return CheckResult(check_id, description, FAIL, f"crashed: {type(exc).__name__}: {exc}")
+
+
 @app.command()
 def main(
     output_dir: Annotated[
@@ -751,7 +767,7 @@ def main(
     results: list[CheckResult] = []
     for check_id in ids:
         typer.echo(f"running {check_id} ...")
-        result = run_v12() if check_id == "V12" else run_pytest_check(specs[check_id])
+        result = run_check(check_id, specs)
         results.append(result)
         typer.echo(f"[{result.status}] {result.id} {result.description} ({result.elapsed_s:.1f} s)")
         if result.detail:

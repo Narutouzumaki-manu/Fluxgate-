@@ -206,3 +206,37 @@ def test_report_logic_and_markdown(vm: ModuleType) -> None:
     assert "| V10 | MISSING |" in markdown
     assert "WARNING: the working tree had uncommitted changes" in markdown
     assert "V12 measurements" in markdown
+
+
+def test_run_command_allows_only_known_markers_and_repository_paths(vm: ModuleType) -> None:
+    base = [sys.executable, "-m", "pytest", "-q", "--tb=short", "-m"]
+    for bad in (
+        [*base, "slow", "tests/contract"],
+        [*base, "perf", str(SCRIPT)],  # absolute path
+        [*base, "perf", "../outside.py"],
+        [*base, "perf", "-x"],
+        [*base, "perf"],  # no test paths
+    ):
+        with pytest.raises(ValueError, match=r".+"):
+            vm.run_command(bad)
+
+
+def test_a_crashing_check_becomes_a_failure(
+    vm: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(spec: object) -> None:
+        raise RuntimeError("boom")
+
+    def boom12() -> None:
+        raise RuntimeError("boom12")
+
+    monkeypatch.setattr(vm, "run_pytest_check", boom)
+    monkeypatch.setattr(vm, "run_v12", boom12)
+    specs = {s.id: s for s in vm.PYTEST_CHECKS}
+    one = vm.run_check("V1", specs)
+    twelve = vm.run_check("V12", specs)
+    assert one.status == "FAIL"
+    assert "RuntimeError: boom" in one.detail
+    assert twelve.status == "FAIL"
+    assert twelve.description == vm.V12_DESCRIPTION
+    assert vm.is_failing([one, twelve])
