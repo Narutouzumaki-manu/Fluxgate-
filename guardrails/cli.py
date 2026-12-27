@@ -164,8 +164,14 @@ def redact(
     typer.echo(sanitized)
     typer.echo(f"redactions: {result.redaction_count} ({_types(result)})")
     if restore:
+        restored = _restore(result.vault, sanitized)
         typer.echo("restored (non-secret values only; synthetic data!):")
-        typer.echo(_restore(result.vault, sanitized))
+        typer.echo(restored)
+        if restored == sanitized and result.redaction_count:
+            typer.echo(
+                "note: nothing was restored "
+                "(the policy does not restore these types, or they are secrets)"
+            )
 
 
 # ---- stream-sim ----------------------------------------------------------------------
