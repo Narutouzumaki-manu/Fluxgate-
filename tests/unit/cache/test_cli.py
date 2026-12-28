@@ -16,6 +16,8 @@ from cache.cli import app
 from cache.engine import TieredCacheEngine
 from cache.keys import semantic_query_text
 from shared.config import Settings
+from shared.contracts.cache import CacheResult
+from shared.contracts.enums import CacheOutcome
 from tests.unit.cache.fake_embedder import FakeEmbedder, hash_vector, vector_with_cosine
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -257,3 +259,17 @@ def _write_real_pairs(tmp_path: Path) -> Path:
     path = tmp_path / "real_pairs.jsonl"
     path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     return path
+
+
+def test_threshold_sweep_accepts_pairs_given_inline(fake: ClosableFake) -> None:
+    row = json.dumps({"a": BASE, "b": BASE, "same": True})
+    result = runner.invoke(
+        app, ["threshold-sweep", "--pairs", row, "--from", "0.9", "--to", "0.9", "--step", "0.01"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "same=1/1" in result.output
+
+
+def test_answer_of_a_result_without_a_response_is_an_error() -> None:
+    with pytest.raises(RuntimeError, match="does not contain a response"):
+        cli._answer(CacheResult(outcome=CacheOutcome.MISS))
