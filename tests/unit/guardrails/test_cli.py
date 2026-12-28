@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -192,3 +193,24 @@ def test_scan_context_json(tmp_path: Path) -> None:
 def test_scan_context_rejects_bad_input(tmp_path: Path, content: str) -> None:
     result = run("scan-context", write(tmp_path, "bad.jsonl", content))
     assert result.exit_code == 2
+
+
+def test_redact_restore_puts_the_value_back_when_the_policy_allows(tmp_path: Path) -> None:
+    policies = tmp_path / "policies"
+    shutil.copytree(POLICIES, policies)
+    path = policies / "default.yaml"
+    original = path.read_text(encoding="utf-8")
+    patched = original.replace(
+        "pii_email:\n    action: redact\n    restore_in_response: false",
+        "pii_email:\n    action: redact\n    restore_in_response: true",
+    )
+    assert patched != original  # the policy layout changed if this fails
+    path.write_text(patched, encoding="utf-8")
+    result = runner.invoke(
+        app, ["redact", f"mail {EMAIL} now", "--restore", "--policies-dir", str(policies)]
+    )
+    assert result.exit_code == 0, result.output
+    sanitized_part, restored_part = result.output.split("restored (non-secret")
+    assert EMAIL not in sanitized_part
+    assert EMAIL in restored_part
+    assert "note: nothing was restored" not in result.output
