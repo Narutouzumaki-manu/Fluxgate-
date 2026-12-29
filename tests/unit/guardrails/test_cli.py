@@ -214,3 +214,10 @@ def test_redact_restore_puts_the_value_back_when_the_policy_allows(tmp_path: Pat
     assert EMAIL not in sanitized_part
     assert EMAIL in restored_part
     assert "note: nothing was restored" not in result.output
+
+
+def test_redact_of_a_blocked_request_exits_with_3_and_prints_no_value() -> None:
+    result = run("redact", f"the key is {AWS}", "--policy", "strict")
+    assert result.exit_code == 3
+    assert "blocked: nothing to redact" in result.output
+    assert AWS not in result.output
