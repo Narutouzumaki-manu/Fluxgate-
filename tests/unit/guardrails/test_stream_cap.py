@@ -6,6 +6,7 @@ from hypothesis import strategies as st
 
 from guardrails.pii.vault import PLACEHOLDER_RE
 from guardrails.stream.sliding_window import MAX_HOLD, WINDOW, SlidingWindowRedactor
+from tests.unit.guardrails.hypothesis_examples import examples
 from tests.unit.guardrails.secrets_corpus import B64, rand
 from tests.unit.guardrails.test_stream_redactor import (
     CARD,
@@ -106,7 +107,7 @@ _FRAGMENTS = st.sampled_from(
 )
 
 
-@settings(deadline=None, max_examples=60)
+@settings(deadline=None, max_examples=examples(60))
 @given(
     core=st.lists(_FRAGMENTS, min_size=1, max_size=12).map("".join),
     sizes=st.lists(st.integers(1, 80), min_size=1, max_size=40),

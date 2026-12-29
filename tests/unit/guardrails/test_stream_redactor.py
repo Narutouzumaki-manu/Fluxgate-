@@ -9,6 +9,7 @@ from guardrails.pii.vault import Vault, format_placeholder
 from guardrails.response_text import redact_response_text
 from guardrails.stream.sliding_window import MIN_WINDOW, WINDOW, SlidingWindowRedactor
 from shared.contracts.enums import FindingType as T
+from tests.unit.guardrails.hypothesis_examples import examples
 from tests.unit.guardrails.pii_helpers import make_aadhaar, spaced
 from tests.unit.guardrails.secrets_corpus import B64, PROVIDER_MAKERS, rand
 
@@ -193,7 +194,7 @@ _FRAGMENTS = st.sampled_from(
 )
 
 
-@settings(deadline=None, max_examples=60)
+@settings(deadline=None, max_examples=examples(60))
 @given(
     core=st.lists(_FRAGMENTS, min_size=1, max_size=10).map("".join),
     sizes=st.lists(st.integers(1, 60), min_size=1, max_size=40),
